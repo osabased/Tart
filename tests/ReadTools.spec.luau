@@ -240,6 +240,18 @@ Spec["search_scripts reads the lines asked for of each script it names, numbered
 	expect(search({ "Shop:9:1" }), "no script is called Shop:9:1, or is in something called that")
 end
 
+Spec["search_scripts with listOnly gives paths and sizes, of a small place too, and of what a query finds"] = function()
+	local place = makeShops()
+	local function list(arguments: any): string
+		arguments.listOnly = true
+		return textOf(loadTool("SearchScripts", place).Run(arguments))
+	end
+	local fish, library = "ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)", "ReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)"
+	expect(list({ root = "Shared" }), `ReplicatedStorage.Shared.Pricing (ModuleScript, 22 characters)\n{fish}\n{library}`)
+	expect(list({ query = "Cod" }), `{fish}\n{library}`)
+	expect(list({ scripts = { "Fish" } }), fish)
+end
+
 Spec["search_scripts past its lines names only so many of the scripts that match"] = function()
 	local place = makePlace()
 	for index = 1, 100 do

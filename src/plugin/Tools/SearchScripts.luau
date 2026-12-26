@@ -51,6 +51,10 @@ Tool.Definition = {
 				type = "string",
 				description = 'Dotted path to look under, like "ServerScriptService". Defaults to the whole place.',
 			},
+			listOnly = {
+				type = "boolean",
+				description = "Only the path, class and size of each script, or of each that has the query.",
+			},
 			contextLines = {
 				type = "integer",
 				description = "Lines of source to show around each hit, instead of small scripts whole.",
@@ -322,6 +326,14 @@ local function showLines(read: Read, found: { [number]: number }, context: numbe
 	return math.min(#numbers, room)
 end
 
+local function showSizes(reads: { Read }, out: { string })
+	for index, read in reads do
+		if index > MAX_LISTED then break end
+		table.insert(out, heading(read))
+	end
+	if #reads > MAX_LISTED then table.insert(out, `-- and {#reads - MAX_LISTED} more; name a root`) end
+end
+
 -- Every script whole but the huge ones, or when that is too much, only how large each is.
 local function showPlace(reads: { Read }, out: { string })
 	local small: { Read }, large: { Read } = {}, {}
@@ -333,11 +345,7 @@ local function showPlace(reads: { Read }, out: { string })
 	else
 		large = reads
 	end
-	for index, read in large do
-		if index > MAX_LISTED then break end
-		table.insert(out, heading(read))
-	end
-	if #large > MAX_LISTED then table.insert(out, `-- and {#large - MAX_LISTED} more; name a root`) end
+	showSizes(large, out)
 	if #large > 0 then table.insert(out, "-- only sizes: pass query for lines, or scripts for whole ones") end
 end
 
@@ -346,6 +354,7 @@ type Arguments = {
 	pattern: string?,
 	scripts: { string }?,
 	root: string?,
+	listOnly: boolean?,
 	contextLines: number?,
 	maxResults: number?,
 	drift: boolean?,
@@ -392,7 +401,8 @@ function Tool.Run(arguments: Arguments): Result
 
 	local query: string? = arguments.query or arguments.pattern
 	if not query or query == "" then
-		if named and #named > 0 then showWhole(reads, out) else showPlace(reads, out) end
+		local show = if arguments.listOnly then showSizes elseif named and #named > 0 then showWhole else showPlace
+		show(reads, out)
 		return answer()
 	end
 
@@ -421,6 +431,10 @@ function Tool.Run(arguments: Arguments): Result
 		return answer()
 	end
 
+	if arguments.listOnly then
+		showSizes(matching, out)
+		return answer()
+	end
 	if not arguments.contextLines and not arguments.maxResults and totalOf(matching) <= FOUND_WHOLE_CHARS then
 		showWhole(matching, out)
 		return answer()

@@ -1072,6 +1072,10 @@
           "description": "Skip searching and instead report every script whose source no longer matches the file Rojo syncs it from. Answers \"is Studio showing me the same code as the repo\" in one call.",
           "type": "boolean"
         },
+        "listOnly": {
+          "description": "Only the path, class and size of each script, or of each that has the query.",
+          "type": "boolean"
+        },
         "maxResults": {
           "description": "Stop after this many matching lines. Defaults to 40.",
           "maximum": 200,
