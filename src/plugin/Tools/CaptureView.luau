@@ -42,6 +42,9 @@ local MAX_VIEWS = 24
 -- What Studio's own cameras can do.
 local MIN_FOV, MAX_FOV = 1, 120
 
+-- What is as wide and flat as Studio's baseplates is what a build stands on.
+local GROUND_WIDTH, GROUND_HEIGHT = 512, 32
+
 -- For a UI that never holds still.
 local UI_TIMEOUT = 0.5
 local AS_SEEN = "player"
@@ -106,8 +109,14 @@ Tool.Definition = {
 
 local CAMERA_FIELDS: { [string]: any } = Tool.Definition.inputSchema.properties.cameras.items.properties
 
+local function isGround(size: Vector3): boolean
+	return math.min(size.X, size.Z) >= GROUND_WIDTH and size.Y <= GROUND_HEIGHT
+end
+
 local function computeBounds(target: Instance): (Vector3, Vector3)
-	if target:IsA("Model") then
+	-- The workspace is a model too, but its box has the baseplate and all of the terrain in it.
+	local isWorkspace = target == workspace
+	if target:IsA("Model") and not isWorkspace then
 		local cf, size = target:GetBoundingBox()
 		return cf.Position, size
 	end
@@ -119,7 +128,7 @@ local function computeBounds(target: Instance): (Vector3, Vector3)
 	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
 	local found = false
 	for _, d in target:GetDescendants() do
-		if d:IsA("BasePart") and d.Name ~= "Baseplate" and d.Name ~= "Terrain" then
+		if d:IsA("BasePart") and d.Name ~= "Baseplate" and d.Name ~= "Terrain" and not (isWorkspace and isGround(d.Size)) then
 			found = true
 			local p = d.Position
 			local half = d.Size * 0.5
@@ -128,6 +137,11 @@ local function computeBounds(target: Instance): (Vector3, Vector3)
 		end
 	end
 	if not found then
+		-- A place that is all ground is seen whole.
+		if isWorkspace then
+			local cf, size = (target :: any):GetBoundingBox()
+			return cf.Position, size
+		end
 		return Vector3.zero, Vector3.new(40, 40, 40)
 	end
 	return (minV + maxV) * 0.5, maxV - minV

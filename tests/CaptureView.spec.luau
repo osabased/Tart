@@ -64,6 +64,8 @@ type Options = {
 	slides: number?,
 	held: string?,
 	turned: string?,
+	-- What stands in the workspace: name, middle and size.
+	parts: { { any } }?,
 }
 
 -- A Studio small enough to step by hand: a camera, a render step, a game that moves the camera.
@@ -108,11 +110,19 @@ local function studio(options: Options): World
 		end,
 	})
 
+	local parts: { any } = {}
+	for index, part in options.parts or {} do
+		parts[index] = {
+			Name = part[1], Position = part[2], Size = part[3], IsA = function(_: any, class: string): boolean return class == "BasePart" end,
+		}
+	end
 	local workspace: any = {
 		CurrentCamera = camera,
-		GetDescendants = function(): { any } return {} end,
+		GetDescendants = function(): { any } return parts end,
 		GetFullName = function(): string return "Workspace" end,
-		IsA = function(): boolean return false end,
+		-- A model too, whose box has all the terrain there could be in it.
+		IsA = function(_: any, class: string): boolean return class == "Model" end,
+		GetBoundingBox = function(): (any, any) return CFrame.new(0, 0, 0), Vector3.new(2044, 252, 2044) end,
 	}
 
 	local function resize()
@@ -495,6 +505,22 @@ function Spec.EveryAngleItKnowsIsOffered()
 	for _, angle in offered do
 		world.Tool.Run({ angles = { angle } })
 		expect(angle, world.named(), angle)
+	end
+end
+
+function Spec.WithoutATargetTheGroundIsNotWhatItFrames()
+	local house = { "House", Vector3.new(30, 10, 0), Vector3.new(20, 20, 20) }
+	local wall = { "Wall", Vector3.new(0, 10, 0), Vector3.new(600, 20, 1) }
+	for size, parts in {
+		["20x20x20"] = {
+			{ "Baseplate", Vector3.new(0, -8, 0), Vector3.new(2048, 16, 2048) }, { "Terrain", Vector3.zero, Vector3.new(2044, 252, 2044) },
+			{ "Grass", Vector3.new(0, -1, 0), Vector3.new(1000, 2, 512) }, house,
+		},
+		["600x20x20"] = { house, wall },
+		["2044x252x2044"] = { { "Arena", Vector3.new(4000, 100, 0), Vector3.new(600, 20, 600) } },
+	} do
+		local result = studio({ parts = parts }).Tool.Run({ angles = { "front" } })
+		assert(string.find(result.content[1].text, `of Workspace (size {size})`, 1, true), result.content[1].text)
 	end
 end
 
