@@ -93,6 +93,25 @@ describe("SpillStore", () => {
 		assert.equal(read, text);
 	});
 
+	it("never cuts a character in half, in a page or around a match", () => {
+		const store = new SpillStore();
+		for (const start of ["", "a"]) {
+			const gifts = start + "🎁".repeat(9_000);
+			const text = `${gifts}needle${gifts}`;
+			assert.ok(store.cap(text, 8_000).isWellFormed());
+			const id = store.hold(text);
+			assert.ok(store.read(id, { grep: "needle" }).text.isWellFormed());
+			let read = "";
+			for (let page: string | undefined; page !== ""; read += page) {
+				page = store.read(id, { offset: read.length }).text.split("\n…[")[0]!;
+				assert.ok(page.isWellFormed());
+			}
+			assert.equal(read, text);
+		}
+		assert.match(store.read(store.hold("🎁🎁"), { limit: 1 }).text, /next page \{offset:2\}/);
+		assert.equal(store.read(store.hold("🎁🎀"), { offset: 1 }).text, "🎀");
+	});
+
 	it("gives up on a grep that would never end", () => {
 		const store = new SpillStore();
 		const id = store.hold(`${"a".repeat(60)}!`);
@@ -481,6 +500,17 @@ describe("codeModeService token efficiency", () => {
 		assert.match(await out("{ grep: 2 }"), /can't take grep: 2/);
 		assert.match(await out("{ offset: -200 }"), /can't take offset: -200/);
 		assert.match(await run("return tart.search_scripts({ query: /a/ })"), /can't take query/);
+	});
+
+	it("answers in whole characters, though a script cut one in half", async () => {
+		const { run } = serve(pluginTools, ok);
+		for (const code of ["return { a: 'x' + '🎁'.repeat(9_000) }", "return { a: '🎁'.repeat(9_000) }", "return ['x' + '🎁'.repeat(300), 'y'.repeat(20_000)]"]) {
+			const text = await run(code);
+			assert.ok(text.isWellFormed() && !text.includes("�"), code);
+		}
+		for (const code of ["return 'x🎁'.slice(0, 2)", "throw new Error('x🎁'.slice(0, 2))", "console.log('x🎁'.slice(0, 2))"]) {
+			assert.match(await run(code), /x�$/, code);
+		}
 	});
 
 	it("names the next step when Studio isn't in the state a call needs", async () => {

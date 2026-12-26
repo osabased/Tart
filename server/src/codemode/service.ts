@@ -441,7 +441,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 			// Those calls did what they do, and without their answers the agent would make them all again to know.
 			if (given.length > 0) sections.push(renderUnreturned("these calls had already answered", MAX_BEFORE_ERROR_CHARS));
 			// Images of the calls that worked are never attached: they'd cost vision tokens for nothing.
-			const failure = errorResult([spill.cap(sections.join("\n\n"), maxReturnChars), ...notes].join("\n\n"));
+			const failure = errorResult([spill.cap(sections.join("\n\n"), maxReturnChars), ...notes].join("\n\n").toWellFormed());
 			// The script may have caught that one, and ended on something else.
 			return { ...failure, content: [...failure.content, ...(failed && execResult.error.includes(failed.why) ? failed.images : [])] };
 		}
@@ -453,7 +453,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 		const tip = tips.next(steps);
 		const shown = sections.join("\n\n");
 		const untold = [...notices].filter(([notice]) => !shown.includes(notice)).map(([notice, tool]) => `${tool}: ${notice}`);
-		return { content: [{ type: "text", text: [hintOnce(shown), ...untold, ...notes, ...(tip ? [tip] : [])].join("\n\n") }, ...images] };
+		return { content: [{ type: "text", text: [hintOnce(shown), ...untold, ...notes, ...(tip ? [tip] : [])].join("\n\n").toWellFormed() }, ...images] };
 	};
 
 	return {
