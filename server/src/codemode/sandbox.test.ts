@@ -150,6 +150,21 @@ describe("a script that goes wrong", () => {
 		}
 	});
 
+	it("is told the line of what the engine has against it, last, and never one it doesn't have", async () => {
+		for (const [code, expected] of [
+			["const a = 1;\nconst r = {};\nreturn r.x.y;", /^TypeError: cannot read property 'y' of undefined \(line 3\)$/],
+			["const a = 1;\nconst r = { a: 1;\nreturn r;", /^SyntaxError: .* \(line 2\)$/],
+			["const a = 1;\nif (a) {\nreturn a;", /^SyntaxError: .* \(line 3\)$/],
+			["const a: number = 1;\nreturn nope;", /^ReferenceError: .* \(line 2\)$/],
+			["await tart.status();\nawait null;\nJSON.parse('{');", /^SyntaxError: .* \(line 3\)$/],
+			["const a = 1;\nreturn await tart.screenshot({});", /^TypeError: tart has no screenshot.* \(line 2\)$/],
+			["const a = 1;\nthrow new Error('mine');", /^Error: mine$/],
+			["return nope;", /^ReferenceError: [^(]*$/],
+		] as const) {
+			assert.match((await run(code)).error ?? "", expected);
+		}
+	});
+
 	it("ends alone when it uses up all its memory", async () => {
 		const executor = new QuickJsExecutor();
 		const execute = (code: string) => executor.execute(code, { deadline: new Deadline(5_000), invoke: async () => ({ value: {} }) });

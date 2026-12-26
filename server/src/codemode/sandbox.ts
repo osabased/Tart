@@ -20,6 +20,9 @@ const MAX_UNOPENED_CHARS = 32_000_000;
 const UNWIND_MS = 250;
 const MAX_REFUSALS = 20;
 
+/** Errors that say nothing of where. Any other is the script's own, or a tool's. */
+const ENGINE_ERRORS = new Set(["SyntaxError", "TypeError", "ReferenceError", "RangeError"]);
+
 function wrapScript(code: string): string {
 	return `(async function (__nothing__, __cleanup__) {\n${code}\n;return __nothing__;\n})`;
 }
@@ -211,7 +214,7 @@ function explained(error, main) {
 	if (!(error instanceof TypeError) || error.message !== "not a function") return error;
 	const source = String(main);
 	const name = missed.find((one) => source.includes("." + one + "("));
-	return name === undefined ? error : new TypeError("tart has no " + name + "(). It has: " + Object.keys(tart).join(", "));
+	return name === undefined ? error : Object.assign(new TypeError("tart has no " + name + "(). It has: " + Object.keys(tart).join(", ")), { stack: error.stack });
 }
 
 const NOTHING = Symbol("nothing");
@@ -257,6 +260,8 @@ export class Sandbox {
 	private broken: string | undefined;
 	private interrupted = false;
 	private tools = "";
+	/** How many the script has. */
+	private lines = 1;
 	private lastId = 0;
 	private refusals = 0;
 	/** How many `finally` blocks the script is in. */
@@ -281,7 +286,7 @@ export class Sandbox {
 			this.vm.newFunction("sleep", (delay) => this.sleep(this.vm.getNumber(delay))),
 			this.vm.newFunction("cleanup", (change) => void (this.cleaning += this.vm.getNumber(change))),
 			this.vm.newFunction("done", (ok, value) => {
-				this.result = this.vm.dump(ok) ? { packed: this.vm.getString(value), unopened: new Map(this.unopened) } : { error: formatQuickJsError(this.vm, value) };
+				this.result = this.vm.dump(ok) ? { packed: this.vm.getString(value), unopened: new Map(this.unopened) } : { error: this.describe(value) };
 			}),
 		];
 		const bootstrap = this.vm.unwrapResult(this.vm.evalCode(BOOTSTRAP_JS, "tart-bootstrap.js"));
@@ -294,6 +299,7 @@ export class Sandbox {
 		const { vm } = this;
 		this.state = new RunState(state);
 		this.tools = tools;
+		this.lines = code.split("\n").length;
 		const fail = (error: string): Outcome => ({ error, cut: this.interrupted || this.broken !== undefined || this.result === undefined, images: [] });
 		try {
 			this.state.enter();
@@ -374,7 +380,7 @@ export class Sandbox {
 	/** `source` as a function, or what the parser has against it. It is a lone function expression, so evaluating it runs nothing. */
 	private parse(source: string): QuickJSHandle | string {
 		const evaluated = this.vm.evalCode(source, "tart-script.js");
-		return evaluated.error ? formatQuickJsError(this.vm, evaluated.error) : evaluated.value;
+		return evaluated.error ? this.describe(evaluated.error) : evaluated.value;
 	}
 
 	/** Over time, code gets a moment to reach its `finally`. How long it may stay there is for the other thread to say. */
@@ -462,7 +468,7 @@ export class Sandbox {
 		try {
 			work();
 			const jobs = this.runtime.executePendingJobs();
-			if (jobs.error) throw new Error(formatQuickJsError(this.vm, jobs.error));
+			if (jobs.error) throw new Error(this.describe(jobs.error));
 		} catch (err) {
 			this.broken ??= `The sandbox broke: ${(err as Error).message}`;
 		} finally {
@@ -470,15 +476,16 @@ export class Sandbox {
 			this.state.rest();
 		}
 	}
-}
 
-function formatQuickJsError(vm: QuickJSContext, errorHandle: Parameters<QuickJSContext["dump"]>[0]): string {
-	const dumped = vm.dump(errorHandle);
-	if (typeof dumped === "object" && dumped !== null) {
+	/** What was thrown, in words. The line comes last, since hints go by how an error begins. */
+	private describe(thrown: QuickJSHandle): string {
+		const dumped = this.vm.dump(thrown);
+		if (typeof dumped !== "object" || dumped === null) return String(dumped);
 		const record = dumped as { name?: unknown; message?: unknown; stack?: unknown };
 		const name = typeof record.name === "string" ? record.name : "Error";
 		const message = typeof record.message === "string" ? record.message : JSON.stringify(dumped);
-		return `${name}: ${message}`;
+		const [, wrapped] = (this.lines > 1 && ENGINE_ERRORS.has(name) && /tart-script\.js:(\d+)/.exec(String(record.stack))) || [];
+		// The wrapper has a line before the script's first, and what the script leaves open is missed after its last.
+		return `${name}: ${message}${wrapped ? ` (line ${Math.min(Number(wrapped) - 1, this.lines)})` : ""}`;
 	}
-	return String(dumped);
 }
