@@ -32,7 +32,8 @@ Tool.Definition = {
 		properties = {
 			query = {
 				type = "string",
-				description = "A word, a Luau string pattern, or either|or. Tried as plain text, and then in any case, when it finds nothing as a pattern.",
+				description = "A word, a Luau string pattern, or either|or. Tried as plain text, and then in any case, when it finds nothing as a pattern. "
+					.. ".* .+ .- stay within one line, unless the query holds a newline.",
 			},
 			scripts = {
 				type = "array",
@@ -141,8 +142,10 @@ type Read = { path: string, className: string, source: string }
 type Finder = (text: string) -> number?
 
 local function patternFinder(pattern: string): Finder?
+	-- What starts with .* is found from the start of a line or nowhere, and trying every other place takes seconds in a long line.
+	local tried: string = if string.find(pattern, "^%.[%*%+%-]") then `^{pattern}` else pattern
 	local function find(text: string): number?
-		return (string.find(text, pattern))
+		return (string.find(text, tried))
 	end
 	return if pcall(find, "") and pcall(find, pattern) then find else nil
 end
@@ -181,9 +184,10 @@ local function readings(query: string): { { find: Finder, note: string? } }
 end
 
 -- `^` and `$` mean the ends of a line, so a source that doesn't match as a whole still may.
-local function linesWith(find: Finder, read: Read, isAnchored: boolean): { [number]: number }
+local function linesWith(find: Finder, read: Read, isAnchored: boolean, isByLine: boolean): { [number]: number }
 	local found: { [number]: number } = {}
-	local ok, at = pcall(find, read.source)
+	local ok: boolean, at: number? = false, nil
+	if not isByLine then ok, at = pcall(find, read.source) end
 	if ok and not at and not isAnchored then return found end
 	for number, line in splitLines(read.source) do
 		local matched, column = pcall(find, line)
@@ -348,12 +352,14 @@ function Tool.Run(arguments: Arguments): Result
 	end
 
 	local isAnchored: boolean = string.sub(query, 1, 1) == "^" or string.sub(query, -1) == "$" or string.find(query, "%f", 1, true) ~= nil
+	-- To these a newline is a character like any other, so they'd match across the whole script, and for seconds.
+	local isByLine: boolean = string.find(query, "%.[%*%+%-]") ~= nil and not string.find(query, "\n", 1, true)
 	local matching: { Read } = {}
 	local linesOf: { [Read]: { [number]: number } } = {}
 	for _, way in readings(query) do
 		for _, read in reads do
 			Scope.Breathe()
-			local found = linesWith(way.find, read, isAnchored)
+			local found = linesWith(way.find, read, isAnchored, isByLine)
 			if not next(found) then continue end
 			table.insert(matching, read)
 			linesOf[read] = found

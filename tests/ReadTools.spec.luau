@@ -266,6 +266,19 @@ Spec["search_scripts takes a query the way that finds something, and says which 
 	end
 end
 
+Spec["search_scripts keeps .* and its like within one line, unless the query holds a newline"] = function()
+	local place = makePlace()
+	place.shop.Source = `local RemoteEvent = script.Parent\n{string.rep("print(1)\n", 300)}Other:FireServer()`
+	local function search(query: string): string return textOf(loadTool("SearchScripts", place).Run({ query = query, contextLines = 0 })) end
+	for _, query in { "RemoteEvent.*FireServer", "Nothing|RemoteEvent.-FireServer" } do
+		expect(search(query), "no script under the place matched")
+	end
+	local first = "1: local RemoteEvent = script.Parent"
+	for query, line in { ["Other.*Server"] = "302: Other:FireServer()", [".+Parent"] = first, ["Parent\nprint.*FireServer"] = first, ["Parent%s+print"] = first } do
+		expect(string.match(search(query), "[^\n]*$") :: string, line)
+	end
+end
+
 Spec["count_lines counts a per-frame connection once, and lines as tart.Rows does"] = function()
 	local place = makePlace()
 	place.shop.Source = "local Run = game:GetService('RunService')\nRun.RenderStepped:Connect(print)\n"
