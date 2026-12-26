@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 /** The names from the service down: a name can hold a dot, so a dotted path can't be taken apart again. */
 export type Names = string[];
@@ -19,12 +19,6 @@ export interface Drift {
 	path: string;
 	file?: string;
 	problem: "differs" | "not on disk" | "not in studio";
-}
-
-interface Mount {
-	/** DataModel path segments the mount sits at. */
-	prefix: string[];
-	dir: string;
 }
 
 /**
@@ -56,6 +50,10 @@ const SUFFIXES: Record<string, string[]> = {
 	Script: [".server", ".client", ".plugin", ""].flatMap((kind) => MODULE_SUFFIXES.map((suffix) => kind + suffix)),
 	LocalScript: [".client.luau", ".client.lua"],
 };
+const SCRIPT_FILE = /^(.*?)((?:\.server|\.client|\.plugin)?\.luau?)$/;
+const PROJECT_FILE = /^(.*)\.project\.jsonc?$/;
+/** What else Rojo makes a script of, or a model that can hold some: no text of it can be compared. */
+const MADE_FILE = /^(.*?)(?:\.model)?\.(?:jsonc?|toml|ya?ml|rbxmx?)$/;
 
 /** The Rojo project this process was started in: the one of its chat. Not the shared bridge's, which any chat may have started. */
 export function findProject(): string | undefined {
@@ -72,65 +70,100 @@ export function findProject(): string | undefined {
 }
 
 /**
- * The `$path` mounts out of a Rojo project, which is all that's needed to answer "does Studio
- * still agree with the repo". Nothing else in the project file matters here.
+ * The script files behind the `$path` mounts of a Rojo project, which is all that's needed to answer
+ * "does Studio still agree with the repo". Nothing else in the project file matters here.
  */
 export class RojoMap {
-	private readonly mounts: Mount[] = [];
+	/** By path and then by suffix, since a module and a client script can share a name. */
+	private readonly files = new Map<string, Map<string, string>>();
+	/** By path: whether Rojo takes away what it has no file for there. Where nothing is said, what is above it decides. */
+	private readonly isWhole = new Map<string, boolean>();
+	isEmpty = true;
 
 	constructor(readonly projectPath: string) {
 		const project = JSON.parse(readFileSync(projectPath, "utf8")) as Record<string, unknown>;
-		this.collect(project.tree as Record<string, unknown> | undefined, []);
+		this.collect(project.tree, [], dirname(projectPath));
 	}
 
-	private collect(node: Record<string, unknown> | undefined, prefix: string[]): void {
-		if (!node || typeof node !== "object") return;
-
-		if (typeof node.$path === "string") {
-			const dir = resolve(dirname(this.projectPath), node.$path);
-			if (existsSync(dir) && statSync(dir).isDirectory()) this.mounts.push({ prefix, dir });
-		}
-		for (const [key, child] of Object.entries(node)) {
-			if (key.startsWith("$")) continue;
-			this.collect(child as Record<string, unknown>, [...prefix, key]);
-		}
+	private collect(node: unknown, path: Names, base: string): void {
+		const { $path, $ignoreUnknownInstances, ...rest } = (typeof node === "object" ? (node ?? {}) : {}) as Record<string, unknown>;
 		// A mount inside another one is what Rojo syncs there.
-		this.mounts.sort((a, b) => b.prefix.length - a.prefix.length);
+		for (const [key, child] of Object.entries(rest)) {
+			if (!key.startsWith("$")) this.collect(child, [...path, key], base);
+		}
+		const target = typeof $path === "string" ? $path : ($path as { optional?: string } | undefined)?.optional;
+		if (target !== undefined) this.mount(resolve(base, target), path);
+		if (target === undefined || $ignoreUnknownInstances === true) this.isWhole.set(JSON.stringify(path), false);
 	}
 
-	get isEmpty(): boolean {
-		return this.mounts.length === 0;
+	private mount(target: string, path: Names): void {
+		const found = statSync(target, { throwIfNoEntry: false });
+		if (!found) return;
+		this.isEmpty = false;
+		if (found.isDirectory()) this.addFolder(target, path, true);
+		else this.addFile(target, path, true);
+	}
+
+	/** `isNamed` when a project's tree says what it is called. */
+	private addFolder(dir: string, path: Names, isNamed: boolean): void {
+		const entries = readdirSync(dir, { withFileTypes: true });
+		const project = entries.find(({ name }) => PROJECT_FILE.exec(name)?.[1] === "default");
+		if (project) {
+			this.addProject(join(dir, project.name), path, isNamed);
+			return;
+		}
+		this.isWhole.set(JSON.stringify(path), true);
+		for (const entry of entries) {
+			const full = join(dir, entry.name);
+			const isFolder = entry.isDirectory() || (entry.isSymbolicLink() && statSync(full, { throwIfNoEntry: false })?.isDirectory());
+			if (isFolder) this.addFolder(full, [...path, entry.name], false);
+			else this.addFile(full, path, false);
+		}
+	}
+
+	/** `path` is the file's own when it `isNamed`, or else its folder's. */
+	private addFile(file: string, path: Names, isNamed: boolean): void {
+		const name = basename(file);
+		const own = (stem = "") => (isNamed ? path : [...path, stem]);
+		const script = SCRIPT_FILE.exec(name);
+		if (script) {
+			const [, stem, suffix = ""] = script;
+			// init.luau names the folder it sits in, not a child of it.
+			const at = stem === "init" ? path : own(stem);
+			if (at.length === 0) return;
+			const files = this.files.get(JSON.stringify(at)) ?? new Map<string, string>();
+			this.files.set(JSON.stringify(at), files);
+			if (!files.has(suffix)) files.set(suffix, file);
+		} else if (name === "init.meta.json") {
+			if (readJson(file).ignoreUnknownInstances === true) this.isWhole.set(JSON.stringify(path), false);
+		} else if (PROJECT_FILE.test(name)) {
+			this.addProject(file, own(PROJECT_FILE.exec(name)?.[1]), isNamed);
+		} else if (MADE_FILE.test(name)) {
+			this.isWhole.set(JSON.stringify(own(MADE_FILE.exec(name)?.[1])), false);
+		}
+	}
+
+	/** A package's own project, which says what it is called unless the tree that led here does. */
+	private addProject(file: string, path: Names, isNamed: boolean): void {
+		const { name, tree } = readJson(file);
+		this.collect(tree, !isNamed && typeof name === "string" ? [...path.slice(0, -1), name] : path, dirname(file));
 	}
 
 	/** The disk file backing a DataModel path, or undefined when Rojo doesn't manage it. */
 	fileFor(path: Names, className: string): string | undefined {
-		// An instance can be called "..", and a file outside the project is not Rojo's.
-		if (path.some((name) => /[\\/]|^\.*$/.test(name))) return undefined;
-		for (const mount of this.mounts) {
-			if (!startsWith(path, mount.prefix)) continue;
+		const files = this.files.get(JSON.stringify(path));
+		return (SUFFIXES[className] ?? MODULE_SUFFIXES).map((suffix) => files?.get(suffix)).find((file) => file !== undefined);
+	}
 
-			const rest = path.slice(mount.prefix.length);
-			const base = join(mount.dir, ...rest);
-			for (const suffix of SUFFIXES[className] ?? MODULE_SUFFIXES) {
-				if (existsSync(base + suffix)) return base + suffix;
-				const init = join(base, `init${suffix}`);
-				if (existsSync(init)) return init;
-			}
-			// A path inside a mount that has no file is drift, not someone else's business.
-			return undefined;
+	/** Whether a script there that has no file is drift, not someone else's business. */
+	private isManaged(path: Names): boolean {
+		if (this.files.has(JSON.stringify(path))) return true;
+		if (this.isWhole.get(JSON.stringify(path)) === false) return false;
+		for (let length = path.length - 1; length >= 0; length -= 1) {
+			const isWhole = this.isWhole.get(JSON.stringify(path.slice(0, length)));
+			if (isWhole !== undefined) return isWhole;
 		}
-		return undefined;
-	}
-
-	private managed(path: Names): boolean {
-		return this.mounts.some((mount) => startsWith(path, mount.prefix));
-	}
-
-	/** Every DataModel path Rojo would sync, so a file Studio never received shows up too. */
-	private expected(): { path: Names; file: string }[] {
-		const out: { path: Names; file: string }[] = [];
-		for (const mount of this.mounts) walk(mount.dir, mount.prefix, out);
-		return out;
+		return false;
 	}
 
 	/** `root` is what Studio looked under, so only the files that belong there are missed. */
@@ -139,7 +172,7 @@ export class RojoMap {
 		const seen = new Set<string>();
 
 		for (const script of scripts) {
-			if (!this.managed(script.path)) continue;
+			if (!this.isManaged(script.path)) continue;
 			seen.add(JSON.stringify(script.path));
 
 			const file = this.fileFor(script.path, script.className);
@@ -152,32 +185,22 @@ export class RojoMap {
 			}
 		}
 
-		for (const { path, file } of this.expected()) {
-			if (seen.has(JSON.stringify(path)) || !root.every((name, index) => path[index] === name)) continue;
-			drift.push({ path: path.join("."), file, problem: "not in studio" });
+		// A file Studio never received shows up too.
+		for (const [key, files] of this.files) {
+			const path = JSON.parse(key) as Names;
+			if (seen.has(key) || !root.every((name, index) => path[index] === name)) continue;
+			for (const file of files.values()) drift.push({ path: path.join("."), file, problem: "not in studio" });
 		}
 		return drift;
 	}
 }
 
-function startsWith(segments: string[], prefix: string[]): boolean {
-	return prefix.length < segments.length && prefix.every((part, index) => segments[index] === part);
-}
-
-const SCRIPT_FILE = /^(.*?)(\.server|\.client|\.plugin)?\.luau?$/;
-
-function walk(dir: string, prefix: string[], out: { path: Names; file: string }[]): void {
-	for (const entry of readdirSync(dir, { withFileTypes: true })) {
-		const full = join(dir, entry.name);
-		if (entry.isDirectory()) {
-			walk(full, [...prefix, entry.name], out);
-			continue;
-		}
-		const match = SCRIPT_FILE.exec(entry.name);
-		if (!match) continue;
-		// init.luau names the folder it sits in, not a child of it.
-		const path = match[1] === "init" ? prefix : [...prefix, match[1] ?? ""];
-		if (path.length > 0) out.push({ path, file: full });
+/** What a file inside the project holds, or nothing: Rojo says itself what is wrong with a bad one. */
+function readJson(file: string): Record<string, unknown> {
+	try {
+		return (JSON.parse(readFileSync(file, "utf8")) ?? {}) as Record<string, unknown>;
+	} catch {
+		return {};
 	}
 }
 

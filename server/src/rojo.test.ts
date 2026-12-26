@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 process.env.TART_HOME = mkdtempSync(join(tmpdir(), "tart-rojo-home-"));
 const { RojoMap, rojoMap } = await import("./rojo.js");
+
+const SOURCE = "return 'é 🌯'";
+/** What Fnv.luau gives for the same bytes. */
+const HASH = 3488373247;
 
 function project() {
 	const dir = mkdtempSync(join(tmpdir(), "tart-rojo-"));
@@ -26,13 +32,11 @@ test("a script whose name holds a dot has its file, and so does one in a mount i
 });
 
 test("a script Studio has as it is on disk is no drift, whatever it says and wherever it runs", () => {
-	const { dir, map } = project();
-	const source = "return 'é 🌯'";
-	writeFileSync(join(dir, "src/Shop.luau"), source);
-	writeFileSync(join(dir, "src/Main.client.luau"), source);
-	// What Fnv.luau gives for the same bytes.
-	const hash = 3488373247;
-	const scripts = [["Shop", "ModuleScript"], ["Main", "Script"]].map(([name, className]) => ({ path: ["ReplicatedStorage", name!], className: className!, hash }));
+	const { dir, map: before } = project();
+	writeFileSync(join(dir, "src/Shop.luau"), SOURCE);
+	writeFileSync(join(dir, "src/Main.client.luau"), SOURCE);
+	const map = new RojoMap(before.projectPath);
+	const scripts = [["Shop", "ModuleScript"], ["Main", "Script"]].map(([name, className]) => ({ path: ["ReplicatedStorage", name!], className: className!, hash: HASH }));
 	assert.deepEqual(map.compare(scripts).filter(({ path }) => /Shop|Main/.test(path)), []);
 });
 
@@ -56,4 +60,122 @@ test("a look at one folder doesn't miss the files that belong elsewhere", () => 
 	const { map } = project();
 	assert.deepEqual(map.compare([], ["ReplicatedStorage", "Card"]).map(({ path, problem }) => `${problem}: ${path}`), ["not in studio: ReplicatedStorage.Card.Card.story"]);
 	assert.equal(map.compare([]).length, 3);
+});
+
+/** A project of these files, as text or as what their JSON holds. */
+function projectOf(tree: object, files: Record<string, unknown>) {
+	const dir = mkdtempSync(join(tmpdir(), "tart-rojo-"));
+	for (const [name, held] of Object.entries({ ...files, "default.project.json": { name: "Game", tree } })) {
+		mkdirSync(dirname(join(dir, name)), { recursive: true });
+		writeFileSync(join(dir, name), typeof held === "string" ? held : JSON.stringify(held));
+	}
+	return { dir, map: new RojoMap(join(dir, "default.project.json")) };
+}
+
+const script = (path: string, className = "ModuleScript", hash = HASH) => ({ path: path.split("/"), className, hash });
+const said = (drift: { path: string; problem: string }[]) => drift.map(({ path, problem }) => `${problem}: ${path}`);
+
+test("the script of a mounted folder's own init file is compared like any other", () => {
+	// The plugin file is not in the test against Rojo, whose 7.7.0-rc.1 makes a script called init of it.
+	const files = { "src/shared/init.luau": SOURCE, "src/shared.luau": "", "src/bare/In.luau": SOURCE, "src/tool/init.plugin.luau": SOURCE };
+	const { dir, map } = projectOf({ ReplicatedStorage: { Shared: { $path: "src/shared" }, Bare: { $path: "src/bare" }, Tool: { $path: "src/tool" } } }, files);
+	const inside = [script("ReplicatedStorage/Bare/In"), script("ReplicatedStorage/Tool", "Script")];
+	assert.deepEqual(map.compare([script("ReplicatedStorage/Shared"), ...inside]), []);
+	assert.deepEqual(said(map.compare([script("ReplicatedStorage/Shared", "ModuleScript", 1), ...inside])), ["differs: ReplicatedStorage.Shared"]);
+	assert.equal(map.fileFor(["ReplicatedStorage", "Shared"], "ModuleScript"), join(dir, "src/shared/init.luau"));
+	assert.deepEqual(map.compare([script("ReplicatedStorage/Shared"), script("ReplicatedStorage/Bare"), ...inside]), [], "one beside a mounted folder of its name is Studio's own");
+});
+
+test("a mounted file is compared, and so is a path that may be missing", () => {
+	const files = { "outside.luau": SOURCE, "opt/A.luau": SOURCE };
+	const { dir, map } = projectOf({ ReplicatedStorage: { One: { $path: "outside.luau" }, Opt: { $path: { optional: "opt" } }, Gone: { $path: { optional: "gone" } } } }, files);
+	assert.deepEqual(said(map.compare([script("ReplicatedStorage/One", "ModuleScript", 1), script("ReplicatedStorage/Opt/A", "ModuleScript", 1)])), ["differs: ReplicatedStorage.One", "differs: ReplicatedStorage.Opt.A"]);
+	assert.equal(map.fileFor(["ReplicatedStorage", "One"], "ModuleScript"), join(dir, "outside.luau"));
+	assert.ok(rojoMap(projectOf({ ReplicatedStorage: { One: { $path: "outside.luau" } } }, files).map.projectPath) instanceof RojoMap);
+});
+
+test("a package with a project file of its own is what that file makes of it", () => {
+	const { map } = projectOf({ ReplicatedStorage: { Packages: { $path: "vendor" } } }, {
+		"vendor/_Index/p/default.project.json": { name: "p", tree: { $path: "lib" } },
+		"vendor/_Index/p/lib/init.lua": SOURCE,
+		"vendor/_Index/p/tests/x.lua": SOURCE,
+		"vendor/_Index/broken/default.project.json": "{",
+		"vendor/_Index/broken/a.lua": SOURCE,
+	});
+	const own = script("ReplicatedStorage/Packages/_Index/p");
+	assert.deepEqual(map.compare([own]), []);
+	assert.deepEqual(said(map.compare([own, script("ReplicatedStorage/Packages/_Index/broken/a"), script("ReplicatedStorage/Packages/_Index/New")])), ["not on disk: ReplicatedStorage.Packages._Index.New"]);
+});
+
+test("a script that no script file makes, or that Rojo leaves alone, is no drift", () => {
+	const { map } = projectOf({ ReplicatedStorage: { $path: "src", Kept: { $className: "Folder" }, Open: { $path: "open", $ignoreUnknownInstances: true } } }, {
+		"src/data.json": {},
+		"src/wally.toml": "",
+		"src/Hut.rbxm": "",
+		"src/Loose/init.meta.json": { ignoreUnknownInstances: true },
+		"src/Loose/Under/A.luau": SOURCE,
+		"open/B.luau": SOURCE,
+	});
+	const others = ["data", "wally", "Hut", "Hut/Door", "Kept/Own", "Loose/Own", "Open/Own"].map((name) => script(`ReplicatedStorage/${name}`));
+	const synced = [script("ReplicatedStorage/Loose/Under/A"), script("ReplicatedStorage/Open/B")];
+	assert.deepEqual(map.compare([...others, ...synced]), []);
+	assert.deepEqual(said(map.compare([...synced, script("ReplicatedStorage/Loose/Under/New")])), ["not on disk: ReplicatedStorage.Loose.Under.New"]);
+});
+
+test("every script Rojo makes of a project has the same file here", () => {
+	const scriptFiles = [
+		...["init.luau", "Card.story.luau", "Card.story.client.luau", "dir.with.dot/init.server.luau", "dir.with.dot/Sub.lua"].map((name) => `src/shared/${name}`),
+		...["src/server/Main.server.luau", "src/server/Own.plugin.luau", "src/client/init.client.luau", "one.luau", "two.server.luau", "opt/A.luau", "vendor/P.luau"],
+		...["a_p@1.0.0/p/lib/init.lua", "a_p@1.0.0/p/lib/In.lua", "a_p@1.0.0/p/tests/x.lua", "a_q@1.0.0/q/lib/B.luau", "a_q@1.0.0/q/f.luau", "a_r@1.0.0/r/lib/init.luau"].map((name) => `vendor/_Index/${name}`),
+	];
+	const { dir, map } = projectOf(
+		{
+			$className: "DataModel",
+			ReplicatedStorage: {
+				Shared: { $path: "src/shared" },
+				One: { $path: "one.luau" },
+				Opt: { $path: { optional: "opt" } },
+				Gone: { $path: { optional: "gone" } },
+				Packages: { $path: "vendor" },
+				Named: { $path: "vendor/_Index/a_p@1.0.0/p" },
+				Other: { $path: "vendor/other.project.json" },
+			},
+			ServerScriptService: { $path: "src/server", "Dot.ted": { $path: "two.server.luau" } },
+			StarterPlayer: { StarterPlayerScripts: { Client: { $path: "src/client", Extra: { $path: "one.luau" } } } },
+		},
+		{
+			...Object.fromEntries(scriptFiles.map((name) => [name, SOURCE])),
+			"src/shared/data.json": {},
+			"vendor/_Index/a_p@1.0.0/p/default.project.json": { name: "p", tree: { $path: "lib" } },
+			"vendor/_Index/a_q@1.0.0/q/default.project.json": { name: "Named", tree: { $className: "Folder", In: { $path: "lib" }, F: { $path: "f.luau" } } },
+			"vendor/_Index/a_r@1.0.0/r/default.project.json": { tree: { $path: "lib" } },
+			"vendor/other.project.json": { name: "Else", tree: { $path: "_Index/a_q@1.0.0/q/lib" } },
+		},
+	);
+	copyFileSync(fileURLToPath(new URL("../../rokit.toml", import.meta.url)), join(dir, "rokit.toml"));
+
+	interface Made {
+		name: string;
+		className: string;
+		filePaths?: string[];
+		children?: Made[];
+	}
+	const scripts: ReturnType<typeof script>[] = [];
+	const files: string[] = [];
+	const look = ({ name, className, filePaths = [], children = [] }: Made, above: string[]) => {
+		const path = [...above, name];
+		const file = filePaths.find((name) => /\.luau?$/.test(name));
+		if (file) {
+			scripts.push({ path, className, hash: HASH });
+			files.push(resolve(dir, file));
+		}
+		for (const child of children) look(child, path);
+	};
+	const root = JSON.parse(execFileSync("rojo", ["sourcemap"], { cwd: dir, encoding: "utf8", stdio: "pipe" })) as Made;
+	for (const service of root.children!) look(service, []);
+	assert.ok(scripts.length > 20, `Rojo makes ${scripts.length} scripts`);
+	assert.deepEqual(scripts.map(({ path, className }) => map.fileFor(path, className)), files);
+	assert.deepEqual(map.compare(scripts), []);
+	const missed = map.compare([]).map(({ path, file }) => `${path} ${file}`);
+	assert.deepEqual(missed.sort(), scripts.map(({ path }, index) => `${path.join(".")} ${files[index]}`).sort());
 });
