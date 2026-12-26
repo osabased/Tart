@@ -166,13 +166,20 @@ export class RojoMap {
 		return false;
 	}
 
-	/** `root` is what Studio looked under, so only the files that belong there are missed. */
-	compare(scripts: ScriptHash[], root: Names = []): Drift[] {
+	/**
+	 * `root` is what Studio looked under, so only the files that belong there are missed. `skipped` counts the scripts that
+	 * no script file makes, which nothing is known about.
+	 */
+	compare(scripts: ScriptHash[], root: Names = []): { drift: Drift[]; skipped: number } {
 		const drift: Drift[] = [];
 		const seen = new Set<string>();
+		let skipped = 0;
 
 		for (const script of scripts) {
-			if (!this.isManaged(script.path)) continue;
+			if (!this.isManaged(script.path)) {
+				skipped += 1;
+				continue;
+			}
 			seen.add(JSON.stringify(script.path));
 
 			const file = this.fileFor(script.path, script.className);
@@ -191,7 +198,7 @@ export class RojoMap {
 			if (seen.has(key) || !root.every((name, index) => path[index] === name)) continue;
 			for (const file of files.values()) drift.push({ path: path.join("."), file, problem: "not in studio" });
 		}
-		return drift;
+		return { drift, skipped };
 	}
 }
 

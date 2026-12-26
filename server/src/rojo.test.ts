@@ -37,7 +37,7 @@ test("a script Studio has as it is on disk is no drift, whatever it says and whe
 	writeFileSync(join(dir, "src/Main.client.luau"), SOURCE);
 	const map = new RojoMap(before.projectPath);
 	const scripts = [["Shop", "ModuleScript"], ["Main", "Script"]].map(([name, className]) => ({ path: ["ReplicatedStorage", name!], className: className!, hash: HASH }));
-	assert.deepEqual(map.compare(scripts).filter(({ path }) => /Shop|Main/.test(path)), []);
+	assert.deepEqual(map.compare(scripts).drift.filter(({ path }) => /Shop|Main/.test(path)), []);
 });
 
 test("a project that syncs no folder is named as the reason there are no files", () => {
@@ -58,8 +58,8 @@ test("no name leads to a file outside the project", () => {
 
 test("a look at one folder doesn't miss the files that belong elsewhere", () => {
 	const { map } = project();
-	assert.deepEqual(map.compare([], ["ReplicatedStorage", "Card"]).map(({ path, problem }) => `${problem}: ${path}`), ["not in studio: ReplicatedStorage.Card.Card.story"]);
-	assert.equal(map.compare([]).length, 3);
+	assert.deepEqual(map.compare([], ["ReplicatedStorage", "Card"]).drift.map(({ path, problem }) => `${problem}: ${path}`), ["not in studio: ReplicatedStorage.Card.Card.story"]);
+	assert.equal(map.compare([]).drift.length, 3);
 });
 
 /** A project of these files, as text or as what their JSON holds. */
@@ -73,17 +73,17 @@ function projectOf(tree: object, files: Record<string, unknown>) {
 }
 
 const script = (path: string, className = "ModuleScript", hash = HASH) => ({ path: path.split("/"), className, hash });
-const said = (drift: { path: string; problem: string }[]) => drift.map(({ path, problem }) => `${problem}: ${path}`);
+const said = ({ drift }: { drift: { path: string; problem: string }[] }) => drift.map(({ path, problem }) => `${problem}: ${path}`);
 
 test("the script of a mounted folder's own init file is compared like any other", () => {
 	// The plugin file is not in the test against Rojo, whose 7.7.0-rc.1 makes a script called init of it.
 	const files = { "src/shared/init.luau": SOURCE, "src/shared.luau": "", "src/bare/In.luau": SOURCE, "src/tool/init.plugin.luau": SOURCE };
 	const { dir, map } = projectOf({ ReplicatedStorage: { Shared: { $path: "src/shared" }, Bare: { $path: "src/bare" }, Tool: { $path: "src/tool" } } }, files);
 	const inside = [script("ReplicatedStorage/Bare/In"), script("ReplicatedStorage/Tool", "Script")];
-	assert.deepEqual(map.compare([script("ReplicatedStorage/Shared"), ...inside]), []);
+	assert.deepEqual(map.compare([script("ReplicatedStorage/Shared"), ...inside]), { drift: [], skipped: 0 });
 	assert.deepEqual(said(map.compare([script("ReplicatedStorage/Shared", "ModuleScript", 1), ...inside])), ["differs: ReplicatedStorage.Shared"]);
 	assert.equal(map.fileFor(["ReplicatedStorage", "Shared"], "ModuleScript"), join(dir, "src/shared/init.luau"));
-	assert.deepEqual(map.compare([script("ReplicatedStorage/Shared"), script("ReplicatedStorage/Bare"), ...inside]), [], "one beside a mounted folder of its name is Studio's own");
+	assert.deepEqual(map.compare([script("ReplicatedStorage/Shared"), script("ReplicatedStorage/Bare"), ...inside]), { drift: [], skipped: 1 }, "one beside a mounted folder of its name is Studio's own");
 });
 
 test("a mounted file is compared, and so is a path that may be missing", () => {
@@ -103,7 +103,7 @@ test("a package with a project file of its own is what that file makes of it", (
 		"vendor/_Index/broken/a.lua": SOURCE,
 	});
 	const own = script("ReplicatedStorage/Packages/_Index/p");
-	assert.deepEqual(map.compare([own]), []);
+	assert.deepEqual(map.compare([own, script("ServerStorage/Elsewhere")]), { drift: [], skipped: 1 });
 	assert.deepEqual(said(map.compare([own, script("ReplicatedStorage/Packages/_Index/broken/a"), script("ReplicatedStorage/Packages/_Index/New")])), ["not on disk: ReplicatedStorage.Packages._Index.New"]);
 });
 
@@ -118,7 +118,7 @@ test("a script that no script file makes, or that Rojo leaves alone, is no drift
 	});
 	const others = ["data", "wally", "Hut", "Hut/Door", "Kept/Own", "Loose/Own", "Open/Own"].map((name) => script(`ReplicatedStorage/${name}`));
 	const synced = [script("ReplicatedStorage/Loose/Under/A"), script("ReplicatedStorage/Open/B")];
-	assert.deepEqual(map.compare([...others, ...synced]), []);
+	assert.deepEqual(map.compare([...others, ...synced]), { drift: [], skipped: others.length });
 	assert.deepEqual(said(map.compare([...synced, script("ReplicatedStorage/Loose/Under/New")])), ["not on disk: ReplicatedStorage.Loose.Under.New"]);
 });
 
@@ -175,7 +175,7 @@ test("every script Rojo makes of a project has the same file here", () => {
 	for (const service of root.children!) look(service, []);
 	assert.ok(scripts.length > 20, `Rojo makes ${scripts.length} scripts`);
 	assert.deepEqual(scripts.map(({ path, className }) => map.fileFor(path, className)), files);
-	assert.deepEqual(map.compare(scripts), []);
-	const missed = map.compare([]).map(({ path, file }) => `${path} ${file}`);
+	assert.deepEqual(map.compare(scripts), { drift: [], skipped: 0 });
+	const missed = map.compare([]).drift.map(({ path, file }) => `${path} ${file}`);
 	assert.deepEqual(missed.sort(), scripts.map(({ path }, index) => `${path.join(".")} ${files[index]}`).sort());
 });

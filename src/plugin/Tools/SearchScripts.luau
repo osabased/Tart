@@ -95,9 +95,7 @@ end
 
 local function checkDrift(root: Instance): Result
 	local scripts = {}
-	local unreadable: number = readEach(Query.Scripts(root), function(script: any): any
-		return script.Source
-	end, function(instance, source)
+	local unreadable: number = readEach(Query.Scripts(root), Query.ReadSource, function(instance, source)
 		table.insert(scripts, {
 			path = Path.Names(instance),
 			className = instance.ClassName,
@@ -111,22 +109,23 @@ local function checkDrift(root: Instance): Result
 	end
 
 	local drift = payload.drift or {}
+	local skipped: number = payload.skipped or 0
+	local rest: string = if skipped > 0 then ` Not compared: {skipped} more, which no script file of the project makes.` else ""
+	if unreadable > 0 then
+		rest ..= ` {unreadable} couldn't be read -- allow script injection for Tart in Plugin Management.`
+	end
 	if #drift == 0 then
-		local text = `Studio and {payload.projectPath} agree on all {#scripts} script(s).`
-		if unreadable > 0 then
-			text ..= ` {unreadable} couldn't be read -- allow script injection for Tart in Plugin Management.`
-		end
-		return Reply.Text(text)
+		return Reply.Text(`Studio and {payload.projectPath} agree on all {#scripts - skipped} script(s).{rest}`)
 	end
 
-	local lines = { `{#drift} of {#scripts} script(s) disagree with {payload.projectPath}:` }
+	local lines = { `{#drift} of {#scripts - skipped} script(s) disagree with {payload.projectPath}:` }
 	for _, entry in drift do
 		local where = if entry.file then ` -> {entry.file}` else ""
 		table.insert(lines, `  {entry.problem}: {entry.path}{where}`)
 	end
 	table.insert(lines, "")
 	table.insert(lines, '"not in studio" means the file exists but never synced; "not on disk"')
-	table.insert(lines, "means the script was made in Studio and Rojo has nothing to write it to.")
+	table.insert(lines, `means the script was made in Studio and Rojo has nothing to write it to.{rest}`)
 
 	return Reply.Text(table.concat(lines, "\n"))
 end

@@ -524,7 +524,7 @@ disagreements.
 `path` and `root` are lists of names, because a name can hold a dot. `root` is what the plugin looked
 under, empty for the whole place, so files that belong elsewhere aren't reported missing.
 
-`hash` is FNV-1a 32-bit over the source with CRLF normalised to LF and trailing whitespace stripped.
+`hash` is FNV-1a 32-bit over the source as the script editor has it, with CRLF normalised to LF and trailing whitespace stripped.
 The server hashes the file the same way, so the two only differ when the content really does.
 
 ```json
@@ -536,13 +536,15 @@ The server hashes the file the same way, so the two only differ when the content
     "projectPath": "D:\\MyGame\\default.project.json",
     "drift": [
       { "path": "ReplicatedStorage.Shared.Hello", "file": "…/src/shared/Hello.luau", "problem": "differs" }
-    ]
+    ],
+    "skipped": 3
   }
 }
 ```
 
 `problem` is `differs`, `not on disk` (a script in a folder that Rojo syncs, without a file there), or
-`not in studio` (a file that never synced). Paths Rojo doesn't manage are skipped entirely. Refused
+`not in studio` (a file that never synced). `skipped` counts the scripts that weren't compared: those Rojo doesn't manage or was
+told to leave alone, and those it makes of a data file or a model, which have no text of their own. Refused
 with `-32600` when the chat whose call this is part of has no `default.project.json` — start it from the project
 folder, or point `TART_PROJECT` at one. A request the plugin
 makes while it runs a call names that call's id as `call`, beside `method`: that is how the server knows whose it is.
