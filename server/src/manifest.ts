@@ -10,12 +10,13 @@ export interface ManifestEntry {
 
 /**
  * Last-known tool list per place, cached to disk so tools/list is useful before
- * Studio is open — MCP clients read it once at startup.
+ * Studio is open — MCP clients read it once at startup. Kept only while closed places are to be listed.
  */
 export class Manifest {
 	private readonly entries = new Map<string, ManifestEntry>();
 
 	load(): void {
+		if (!config.listOfflineTools) return;
 		let raw: unknown;
 		try {
 			raw = JSON.parse(readFileSync(config.manifestPath, "utf8"));
@@ -37,6 +38,7 @@ export class Manifest {
 	}
 
 	record(placeId: string, placeName: string, tools: ToolDefinition[]): void {
+		if (!config.listOfflineTools) return;
 		this.entries.set(placeId, { placeName, tools });
 		this.save();
 	}

@@ -768,8 +768,8 @@ get namespaced by sanitized place name (`My_Game__insert_part`), plus a 4-char s
 two of them would collide — either two places sharing a name, or the same place open in two
 Studio windows (`My_Game_a3f1__insert_part`).
 
-A place's tools leave that list while it is closed. The server caches each place's last list in
-`%USERPROFILE%\.tart\tools.json`, and `TART_LIST_OFFLINE=1` keeps listing those; a call to one is an error that says to
+A place's tools leave that list while it is closed. With `TART_LIST_OFFLINE=1` the server caches each place's last list in
+`%USERPROFILE%\.tart\tools.json` and keeps listing those; a call to one is an error that says to
 open the place. That's off by default because a remembered place counts toward the naming, so every tool is renamed as
 soon as the server has ever seen a second one.
 

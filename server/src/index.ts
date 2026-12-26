@@ -196,7 +196,7 @@ async function main(): Promise<void> {
 		return bridge;
 	});
 	await startMcp(link, refreshed());
-	log(`token at ${config.tokenPath}, cached tools at ${config.manifestPath}`);
+	log(`token at ${config.tokenPath}${config.listOfflineTools ? `, cached tools at ${config.manifestPath}` : ""}`);
 
 	const shutdown = () => process.exit(0);
 	process.on("SIGINT", shutdown);
