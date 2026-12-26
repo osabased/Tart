@@ -73,6 +73,7 @@ local function readLogs(entries: { any }, arguments: any?): string
 		modules = {
 			Fold = Fold,
 			Buffer = {
+				id = "log",
 				Since = function(): ({ any }, number)
 					return entries, 0
 				end,
@@ -93,19 +94,62 @@ Spec["get_logs shows a time once per second and a level only when it isn't a pri
 	assert(string.match(text, "^%d%d:%d%d:%d%d loading\n%[warn%] slow\n%d%d:%d%d:%d%d ready$"), text)
 end
 
+-- The tool on a log that Studio fills, and what logs one more line.
+local function openLog(history: { any }): (any, (text: string, messageType: number?) -> ())
+	local heard: any
+	local Buffer = loadPlugin("Log/Buffer", { globals = {
+		Enum = { MessageType = { MessageOutput = 1, MessageInfo = 2, MessageWarning = 3, MessageError = 4 } },
+		os = { time = function(): number return NOON end },
+		game = { GetService = function(): any
+			return { GetLogHistory = function(): any return history end, MessageOut = { Connect = function(_: any, listener: any) heard = listener end } }
+		end },
+	} })
+	Buffer.Start()
+	return loadPlugin("Tools/GetLogs", { modules = { Buffer = Buffer, Fold = Fold } }), function(text: string, messageType: number?)
+		heard(text, messageType or 1)
+	end
+end
+
+Spec["get_logs with onlyNew shows what came after the read before, and all of a log that began anew"] = function()
+	local tool, log = openLog({})
+	log("old")
+	log("boom", 4)
+	for _, line in { "Stack Begin", "Script 'Shop', Line 3", "Stack End" } do
+		log(line, 2)
+	end
+	local first: any = tool.Run({ onlyNew = true })
+	assert(string.find(textOf(first), "old\n[error] boom\n  at Shop:3", 1, true), textOf(first))
+	for index = 1, 3 do
+		log(`new {index}`)
+	end
+	local second: any = tool.Run({ onlyNew = true, count = 2, _readTo = first.readTo })
+	assert(string.find(textOf(second), "^%-%- the last 2 of 3 new lines\n%d%d:%d%d:%d%d new 2\nnew 3$"), textOf(second))
+	expect(textOf(tool.Run({ onlyNew = true, _readTo = second.readTo })), "no log lines matched since your last get_logs")
+	assert(string.find(textOf(tool.Run({ _readTo = second.readTo })), "old", 1, true), "a plain read left something out")
+
+	-- The read before ended within the error's stack.
+	local id: string = next(first.readTo)
+	local text: string = textOf(tool.Run({ onlyNew = true, _readTo = { [id] = 3 } }))
+	assert(string.find(text, "^%d%d:%d%d:%d%d %[error%] boom\n  at Shop:3\nnew 1"), text)
+
+	local restarted, logThere = openLog({})
+	logThere("a new playtest")
+	assert(string.find(textOf(restarted.Run({ onlyNew = true, _readTo = second.readTo })), "a new playtest", 1, true), "it took another log's mark")
+
+	for index = 1, 600 do
+		log(`flood {index}`)
+	end
+	text = textOf(tool.Run({ onlyNew = true, count = 1, _readTo = second.readTo }))
+	assert(string.find(text, "^%-%- the last 1 of 500 new lines, 100 older no longer held\n"), text)
+	assert(tool.Run({ match = "%", onlyNew = true }).readTo == nil, "a call that failed counts as a read")
+end
+
 Spec["get_logs says how many older lines Studio logged that are gone"] = function()
 	local history: { any } = {}
 	for index = 1, 512 do
 		history[index] = { message = `line {index}`, messageType = 1, timestamp = NOON }
 	end
-	local Buffer = loadPlugin("Log/Buffer", { globals = {
-		Enum = { MessageType = { MessageOutput = 1, MessageInfo = 2, MessageWarning = 3, MessageError = 4 } },
-		game = { GetService = function(): any
-			return { GetLogHistory = function(): any return history end, MessageOut = { Connect = function() end } }
-		end },
-	} })
-	Buffer.Start()
-	local tool = loadPlugin("Tools/GetLogs", { modules = { Buffer = Buffer, Fold = Fold } })
+	local tool = openLog(history)
 	local text: string = textOf(tool.Run({ count = 1, raw = true }))
 	assert(string.find(text, "^%-%- the last 1 of 500 lines, 12 older no longer held\n.*line 512$"), text)
 	text = textOf(tool.Run({ match = "^line 12$" }))
@@ -473,7 +517,7 @@ Spec["get_logs keeps the lines that match, and says what is wrong with a pattern
 	local text: string = readLogs(entries, { match = "coins %d" })
 	assert(string.match(text, "coins 5\ncoins 9$") and not string.find(text, "loading", 1, true), text)
 	assert(readLogs(entries, { match = "gems" }) == "no log lines matched")
-	local reply = loadPlugin("Tools/GetLogs", { modules = { Fold = Fold, Buffer = { Since = function(): ({ any }, number)
+	local reply = loadPlugin("Tools/GetLogs", { modules = { Fold = Fold, Buffer = { id = "log", Since = function(): ({ any }, number)
 		return entries, 0
 	end } } }).Run({ match = "%" })
 	assert(reply.isError and string.find(textOf(reply), "isn't a valid pattern", 1, true), textOf(reply))

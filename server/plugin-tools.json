@@ -291,6 +291,10 @@
           "description": "Only lines matching this Luau string pattern (not a regex).",
           "type": "string"
         },
+        "onlyNew": {
+          "description": "Only lines logged since your last get_logs of that context, whatever it showed.",
+          "type": "boolean"
+        },
         "player": {
           "description": "Which test client, 1-based. Only meaningful with context client.",
           "maximum": 8,

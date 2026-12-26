@@ -134,7 +134,7 @@ local Fold = loadPlugin("Log/Fold", { modules = { Buffer = {} } })
 
 local function readLogs(entries: { any }, arguments: any): string
 	local tool = loadPlugin("Tools/GetLogs", {
-		modules = { Fold = Fold, Buffer = { Since = function(): ({ any }, number) return entries, 0 end } },
+		modules = { Fold = Fold, Buffer = { id = "log", Since = function(): ({ any }, number) return entries, 0 end } },
 	})
 	return tool.Run(arguments).content[1].text
 end
