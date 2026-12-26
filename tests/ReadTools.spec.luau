@@ -152,19 +152,29 @@ Spec["get_tree lists the place's services, joins twins, and marks what depth cut
 	expect(text, "Shop (Script)\n  Rig (Model) +2\n  Part x3")
 end
 
-Spec["get_tree counts a folder of plain parts once, not part by part"] = function()
-	local counts: number = 0
-	local function fake(name: string, className: string, children: { any }): any
-		return {
-			Name = name,
-			ClassName = className,
-			GetChildren = function(): { any } return children end,
-			GetDescendants = function(): { any }
-				counts += 1
-				return children
-			end,
-		}
+local counts: number = 0
+local function fake(name: string, className: string, children: { any }): any
+	local function add(found: { any }): { any }
+		for _, child in children do
+			table.insert(found, child)
+			child.add(found)
+		end
+		return found
 	end
+	return {
+		Name = name,
+		ClassName = className,
+		add = add,
+		GetChildren = function(): { any } return children end,
+		GetDescendants = function(): { any }
+			counts += 1
+			return add({})
+		end,
+	}
+end
+
+Spec["get_tree counts a folder of plain parts once, not part by part"] = function()
+	counts = 0
 	local parts: { any } = {}
 	for index = 1, 500 do
 		parts[index] = fake(`Tile{index}`, "Part", {})
@@ -176,6 +186,25 @@ Spec["get_tree counts a folder of plain parts once, not part by part"] = functio
 		"Floor (Folder)\n  500 x Part: Tile1, Tile2, Tile3, Tile4, Tile5, +495 more names"
 	)
 	assert(counts == 1, `counted {counts} times`)
+end
+
+Spec["get_tree counts what is past maxNodes once for each root, not node by node"] = function()
+	counts = 0
+	local children: { any } = {}
+	for index = 1, 8 do
+		children[index] = fake(`Room{index}`, "Model", { fake("Door", "Part", {}), fake("Door", "Part", {}), fake("Lamp", "Part", {}) })
+	end
+	for index = 1, 12 do
+		table.insert(children, fake(`Spot{index}`, "Decal", { fake("Mark", "Folder", {}) }))
+	end
+	local world = fake("World", "Folder", children)
+	local place = { game = { FindFirstChild = function(): any return world end } }
+	expect(
+		textOf(loadTool("GetTree", place).Run({ roots = { "World", "World" }, maxNodes = 5 })),
+		"World (Folder)\n  Room1 (Model)\n    Door (Part) x2\n    Lamp (Part)\n  Room2 (Model)\n\n-- World not listed\n\n"
+			.. "-- 108 more instances past maxNodes 5; raise it or narrow the root"
+	)
+	assert(counts == 2, `counted {counts} times`)
 end
 
 Spec["search_scripts reads the place's own scripts and clips a minified line around the match"] = function()
@@ -458,7 +487,7 @@ Spec["a scan of a big place stops when its call is cancelled"] = function()
 	local bridge = { Request = function(): (boolean, any)
 		return true, {}
 	end }
-	for name, arguments in { SearchScripts = { pattern = "x" }, CountLines = {}, LintHotpaths = {}, ["SearchScripts "] = { drift = true } } :: any do
+	for name, arguments in { SearchScripts = { pattern = "x" }, CountLines = {}, LintHotpaths = {}, ["SearchScripts "] = { drift = true }, GetTree = {}, ["GetTree "] = { className = "Script" } } :: any do
 		local scope = Scope.Root(deadline, 0)
 		-- As if it had been working since the start.
 		scope.breathedAt = -math.huge
