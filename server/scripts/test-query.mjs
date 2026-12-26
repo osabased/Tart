@@ -13,7 +13,7 @@ test("query plans only read requested fields and count without projecting rows",
 	const counts = queryCode({ root: "Workspace", scope: "children", class: "Part", count: true });
 	assert.match(counts, /root:GetChildren/);
 	assert.match(counts, /IsA\("Part"\)/);
-	assert.match(queryCode({ class: ["Part", "Script"] }), /if not \(instance:IsA\("Part"\) or instance:IsA\("Script"\)\) then continue/);
+	assert.match(queryCode({ class: ["Part", "Script"] }), /if not \(\(instance:IsA\("Part"\) or instance:IsA\("Script"\)\)\) then continue/);
 	assert.doesNotMatch(counts, /tart.Rows/);
 	assert.equal(queryTool("query").annotations.readOnlyHint, true);
 });
@@ -25,7 +25,7 @@ test("one root is read without a look at whether each instance came before", () 
 
 test("invalid query shapes fail before calling Studio", () => {
 	for (const args of [{ code: "" }, { fields: [] }, { scope: "all" }, { count: 1 }, { root: "a", roots: ["b"] },
-		{ count: true, fields: ["path"] }, { exclude: ["a\nb"] }, { class: {} }, { class: [] }, { roots: Array(33).fill("a") }]) {
+		{ count: true, fields: ["path"] }, { exclude: ["a\nb"] }, { class: {} }, { class: [] }, { name: ["a", "b"] }, { tag: "" }, { roots: Array(33).fill("a") }]) {
 		assert.throws(() => queryCode(args));
 	}
 });
@@ -39,8 +39,8 @@ test("what the server reads from any call never reaches the query's own checks",
 
 test("paths, fields and class names stay quoted as Luau strings", () => {
 	const value = 'Space " \\ Ω';
-	const plan = queryCode({ root: value, fields: [value], class: value, exclude: [value] });
-	assert.equal(plan.split(JSON.stringify(value)).length - 1, 5);
+	const plan = queryCode({ root: value, fields: [value], class: value, name: value, tag: value, exclude: [value] });
+	assert.equal(plan.split(JSON.stringify(value)).length - 1, 7);
 });
 
 for (const mode of [undefined, "baseline", "helpers", "query", "defer"]) {

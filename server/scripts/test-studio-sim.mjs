@@ -56,6 +56,9 @@ test("the Luau of a query finds what it asks for", { skip }, () => {
 		excluded: { root: "Workspace", exclude: ["Workspace.Map.Lamp"], count: true },
 		twice: { roots: ["Workspace.Map", "Workspace", "Lighting"], count: true },
 		self: { roots: ["Lighting", "Lighting"], scope: "self", fields: ["Name", "Nmae"] },
+		name: { root: "Workspace", name: "Lamp" },
+		tag: { class: "PointLight", tag: "Lit", fields: ["attributes", "tags"] },
+		plain: { name: "Lamp", fields: ["attributes", "tags"] },
 	};
 	const codes = Object.fromEntries(Object.entries(queries).map(([name, args]) => [name, queryCode(args)]));
 	const { stdout, stderr } = spawnSync("lune", ["run", "tests/sim/Queries", JSON.stringify(codes)], { cwd: root, encoding: "utf8" });
@@ -68,6 +71,9 @@ test("the Luau of a query finds what it asks for", { skip }, () => {
 	assert.deepEqual(answers.excluded, { total: 2, counts: { Folder: 1, Part: 1 } });
 	assert.deepEqual(answers.twice, { total: 5, counts: { Folder: 1, Part: 2, PointLight: 1, Sky: 1 } });
 	assert.deepEqual(answers.self, { total: 1, rows: [{ path: "Lighting", Name: "Lighting" }], noValue: ["Nmae"] });
+	assert.deepEqual([answers.name.total, paths(answers.name)], [1, ["Lamp"]]);
+	assert.deepEqual(answers.tag, { total: 1, rows: [{ path: "Workspace.Map.Lamp.Glow", attributes: { Watts: 9 }, tags: ["Lit"] }] });
+	assert.deepEqual(answers.plain, { total: 1, rows: [{ path: "Workspace.Map.Lamp" }], noValue: ["attributes", "tags"] });
 });
 
 describe("simulated Studios", { concurrency: 3 }, () => {

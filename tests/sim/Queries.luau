@@ -17,7 +17,9 @@ local function make(className: string, name: string, parent: any): any
 end
 local map = make("Folder", "Map", place:GetService("Workspace"))
 make("Part", "Floor", map)
-make("PointLight", "Glow", make("Part", "Lamp", map))
+local glow = make("PointLight", "Glow", make("Part", "Lamp", map))
+glow:AddTag("Lit")
+glow:SetAttribute("Watts", 9)
 make("Sky", "Sky", place:GetService("Lighting"))
 make("Part", "StudiosOwn", place:GetService("CoreGui"))
 
