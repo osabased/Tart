@@ -455,6 +455,34 @@ describe("codeModeService token efficiency", () => {
 		assert.match(text, /…\[rows 1-\d+ of 150000\./);
 	});
 
+	it("gives a whole page of a clipped reply to a script that asks for more than one", async () => {
+		const { run } = serve(pluginTools, ok);
+		const held = defaultSpillStore.hold(Array.from({ length: 6_000 }, (_, i) => `row ${i}`).join("\n"));
+		const page = await run(`return await tart.out("${held}")`);
+		assert.ok(page.length > 11_000);
+		assert.equal(await run(`return await tart.out("${held}", { limit: 20000 })`), page);
+		const matches = await run(`return await tart.out("${held}", { grep: "row", limit: 20000 })`);
+		assert.ok(matches.length > 11_000 && !matches.includes("tart.out("));
+	});
+
+	it("gives all of a reply that fits the limit asked for, for a script to work on", async () => {
+		const { run } = serve(pluginTools, ok);
+		const held = defaultSpillStore.hold(JSON.stringify(Array.from({ length: 3_000 }, (_, i) => `row ${i}`)));
+		assert.equal(await run(`return JSON.parse((await tart.out("${held}", { limit: 40000 })).text).length`), "3000");
+	});
+
+	it("takes a RegExp for tart.out's grep, and refuses what it doesn't know", async () => {
+		const { run } = serve(pluginTools, ok);
+		const held = defaultSpillStore.hold("row 1\nrow 2\nrow 3");
+		const out = (options: string) => run(`return await tart.out("${held}", ${options})`);
+		assert.equal(await out("{ grep: /row 2/ }"), "2: row 2");
+		assert.equal(await out("{ grep: 'row 2', offset: undefined, limit: null }"), "2: row 2");
+		assert.match(await out("{ pattern: 'row 2' }"), /^Error: tart\.out has no "pattern"\. Use out\(id,\{offset\?,limit\?,grep\?\}\)$/);
+		assert.match(await out("{ grep: 2 }"), /can't take grep: 2/);
+		assert.match(await out("{ offset: -200 }"), /can't take offset: -200/);
+		assert.match(await run("return tart.search_scripts({ query: /a/ })"), /can't take query/);
+	});
+
 	it("names the next step when Studio isn't in the state a call needs", async () => {
 		const failWith = (text: string) => serve(pluginTools, () => ({ content: [{ type: "text", text }], isError: true })).run("return tart.get_tree({});");
 		assert.match(await failWith("Playtest started. But client 1 hasn't connected, so calls may fail."), /tart\.playtest\(\{action:"status"\}\)/);

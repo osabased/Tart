@@ -122,6 +122,12 @@ const EXECUTE_SCHEMA: Tool["inputSchema"] = {
 	},
 };
 
+/** What tart.out takes, which no window serves. */
+const OUT: Tool = {
+	name: "out",
+	inputSchema: { type: "object", properties: { id: { type: "string" }, offset: { type: "number", minimum: 0 }, limit: { type: "number" }, grep: { type: "string" } }, required: ["id"] },
+};
+
 function withPlace(tool: Tool): Tool {
 	const omitted = omittedFrom(tool.name);
 	const listed = Object.entries(tool.inputSchema.properties ?? {}).filter(([name]) => !omitted.includes(name));
@@ -290,11 +296,10 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				return { kind: "reply", value: { text: searchCatalog(shown, asked, args.full === true) } };
 			}
 			if (base === "tart_out") {
-				const read = spill.read(typeof args.id === "string" ? args.id : "", {
-					offset: typeof args.offset === "number" ? args.offset : undefined,
-					limit: typeof args.limit === "number" ? args.limit : undefined,
-					grep: typeof args.grep === "string" ? args.grep : undefined,
-				});
+				const problem = findArgumentProblem(OUT, args);
+				if (problem) throw new Error(`tart.out ${problem}. Use out(id,{offset?,limit?,grep?})`);
+				const { id, offset, limit, grep } = args as { id: string; offset?: number; limit?: number; grep?: string };
+				const read = spill.read(id, { offset, limit, grep });
 				if (!read.ok) throw new Error(read.text);
 				return { kind: "reply", value: { text: read.text } };
 			}

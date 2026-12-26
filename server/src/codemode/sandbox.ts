@@ -212,7 +212,11 @@ const optionsOf = (options) => (options && typeof options === "object" ? options
 const builtins = {
 	status: () => invoke("tart_status"),
 	help: (asked, options) => invoke("tart_help", typeof asked === "object" && asked ? asked : { tool: asked, ...optionsOf(options) }),
-	out: (id, options) => invoke("tart_out", typeof id === "object" && id ? id : { id: String(id ?? ""), ...optionsOf(options) }),
+	out: (id, options) => {
+		const asked = typeof id === "object" && id ? { ...id } : { id: String(id ?? ""), ...optionsOf(options) };
+		if (asked.grep instanceof RegExp) asked.grep = asked.grep.source;
+		return invoke("tart_out", asked);
+	},
 	places: () => invoke("tart_places"),
 	place: (name) => bind(String(name)),
 	open: async (file, options) => {
