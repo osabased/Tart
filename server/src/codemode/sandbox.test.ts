@@ -308,6 +308,20 @@ describe("withErrorHint", () => {
 		assert.equal(withErrorHint(unsent), unsent);
 	});
 
+	it("knows the words the plugin and the bridge use, and not the same ones in the code's own error", () => {
+		assert.match(withErrorHint("error: waitUntil still wasn't true after 10s; it last returned false. Code did not run."), /^hint: .*timeoutSeconds/);
+		assert.match(withErrorHint('action must be start, stop or status -- got "go"', { toolName: "playtest" }), /^hint: Call `await tart\.help\("playtest"\)`/);
+		assert.match(withErrorHint("the Studio connection was replaced before run_luau answered, so it may or may not have run. Check before repeating it"), /^hint: .*check its effect/);
+		assert.match(withErrorHint("run_luau did not respond within 30000ms"), /^hint: .*context: "server"/);
+		for (const [plain, toolName] of [
+			["the Studio connection errored: read ECONNRESET before run_luau was sent, so it didn't run", "run_luau"],
+			["error: payload must be a ModuleScript", "run_luau"],
+			["server:\nerror: payload must be a ModuleScript", "playtest"],
+		] as const) {
+			assert.equal(withErrorHint(plain, { toolName }), plain);
+		}
+	});
+
 	it("ignores the same text inside unrelated Studio logs", () => {
 		const noise = "error: nope\n18:42:34 [error] Requested module experienced an error while loading";
 		assert.equal(withErrorHint(noise), noise);
@@ -342,7 +356,7 @@ describe("withErrorHint", () => {
 		assert.match(nonObjArg.error ?? "", /takes a single options object, not a string/);
 
 		assert.match(
-			withErrorHint("missing required field: code", { toolName: "run_luau" }),
+			withErrorHint("code must be a non-empty string", { toolName: "run_luau" }),
 			/^hint: Call `await tart\.help\("run_luau"\)`/,
 		);
 	});

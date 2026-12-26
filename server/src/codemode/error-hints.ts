@@ -16,8 +16,8 @@ const ERROR_HINTS: readonly ErrorHint[] = [
 		hint: "Something it waits on never happened. Event:Wait() hangs if the event already fired, e.g. the player joins before your code runs: use Players:GetPlayers()[1] or Players.PlayerAdded:Wait(). If it just needs longer, pass timeoutSeconds (max 60).",
 	},
 	{
-		pattern: /^error: waitUntil timed out/m,
-		hint: "The waitUntil body never returned a truthy value. Check that it uses `return`, or pass timeoutSeconds (max 60).",
+		pattern: /^error: waitUntil still wasn't true after/m,
+		hint: "If it just needs longer, pass timeoutSeconds (max 60).",
 	},
 	{
 		pattern: /^error: waitUntil: Requested module experienced an error/m,
@@ -57,10 +57,10 @@ const ERROR_HINTS: readonly ErrorHint[] = [
 	},
 	{
 		pattern: /did not (?:respond within \d+ms|finish before its deadline)|^Code execution stopped: /,
-		hint: "It may still have run, so check with tart.get_logs({}) before repeating it. If that gets no answer either, ask the user to close any dialog open in Studio.",
+		hint: 'It may still have run, so check with tart.get_logs({}), or in a playtest with {context: "server"} or "client", before repeating it. If that gets no answer either, ask the user to close any dialog open in Studio.',
 	},
 	{
-		pattern: /^the Studio connection (?:closed|errored)(?! before \S+ was sent)/,
+		pattern: /^the Studio connection (?:closed|errored|was replaced)(?!.* before \S+ was sent)/,
 		hint: "The call may have run, so check its effect before repeating it. The next tart call waits for the window if it is reconnecting.",
 	},
 	{
@@ -76,7 +76,8 @@ const ERROR_HINTS: readonly ErrorHint[] = [
 const LUAU_SYNTAX_RE = /\b(?:local\s+\w+|elseif\b|then\b|end\b)|--\[\[|\bfor\s+\w+(?:\s*,\s*\w+)?\s+in\b/;
 const MODULE_SYNTAX_RE = /(?:^|\n)\s*(?:import|export)\s+/;
 const UNAWAITED_TART_RE = /(?<!await\s)(?<!return\s)\btart\.(?!place\b)\w+\s*\(/;
-const PARAM_ERROR_RE = /missing required|invalid param|must be a|unknown action|expected .* got/i;
+/** What a tool says of its arguments. After "error:" they are words of the code it ran. */
+const PARAM_ERROR_RE = /^(?!error: ).*\bmust be /;
 
 function dynamicHint(message: string, ctx?: ErrorHintContext): string | undefined {
 	if (message.startsWith("SyntaxError:")) {
