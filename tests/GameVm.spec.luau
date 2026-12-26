@@ -295,6 +295,18 @@ Spec["a snippet reported as not run stays that way when its library finishes loa
 	end
 end
 
+Spec["a snippet that returned several values says that it shows the first, in either VM and format"] = function()
+	local world = fakePlaytest()
+	for _, vm in { "plugin", "game" } do
+		local code = "return pcall(error, 'boom', 0)"
+		local reply = run(world, code, { vm = vm })
+		assert(reply.value == false and reply.note == "first of 2 values; return a table for all", reply.note)
+		local text = world.tool("RunLuau", { code = code, vm = vm, _quiet = true }).content[1].text
+		assert(text == "returned: false\nnote: first of 2 values; return a table for all", text)
+		assert(run(world, "return 1", { vm = vm }).note == nil)
+	end
+end
+
 Spec["a game that removes the bridge mid-call gives the call back"] = function()
 	local world = fakePlaytest()
 	task.delay(0.1, function()
