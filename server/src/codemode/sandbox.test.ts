@@ -332,6 +332,20 @@ describe("withErrorHint", () => {
 		assert.match(withErrorHint(result.error ?? ""), /^hint: That is Luau/);
 	});
 
+	it("calls code Luau only when it isn't plainly JS that says `then` or holds Luau", async () => {
+		for (const code of [
+			"return tart.get_logs({}).then((r) => r.text;",
+			"// one list, then the other\nconst a = [1;",
+			"const r = await tart.run_luau({ code: `local x = 1 if x then return end` };",
+		]) {
+			const error = (await run(code)).error!;
+			assert.equal(withErrorHint(error, { code }), error);
+		}
+		for (const code of ["local n = tart.Count(tart.Find('Part'))\nreturn n", "if workspace.A then return 1 end"]) {
+			assert.match(withErrorHint((await run(code)).error!, { code }), /^hint: That looks like Luau/);
+		}
+	});
+
 	it("nudges common Code Mode mistakes from real QuickJS errors", async () => {
 		const luauSyntax = "local x = 1\nreturn x";
 		const syntaxRes = await run(luauSyntax);

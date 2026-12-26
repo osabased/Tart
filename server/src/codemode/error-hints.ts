@@ -74,6 +74,8 @@ const ERROR_HINTS: readonly ErrorHint[] = [
 ];
 
 const LUAU_SYNTAX_RE = /\b(?:local\s+\w+|elseif\b|then\b|end\b)|--\[\[|\bfor\s+\w+(?:\s*,\s*\w+)?\s+in\b/;
+/** `tart.` is no sign of it: Luau says that too. */
+const JS_SYNTAX_RE = /\bawait\b|=>|^\s*(?:const|let|var)\s/m;
 const MODULE_SYNTAX_RE = /(?:^|\n)\s*(?:import|export)\s+/;
 const UNAWAITED_TART_RE = /(?<!await\s)(?<!return\s)\btart\.(?!place\b)\w+\s*\(/;
 /** What a tool says of its arguments. After "error:" they are words of the code it ran. */
@@ -85,7 +87,7 @@ function dynamicHint(message: string, ctx?: ErrorHintContext): string | undefine
 		if (MODULE_SYNTAX_RE.test(code) || /'(import|export)'/.test(message)) {
 			return "`code` runs inside an async function body, not an ES module. Don't use `import` or `export`; call `await tart.<tool>(...)` directly and `return` your result.";
 		}
-		if (LUAU_SYNTAX_RE.test(code)) {
+		if (LUAU_SYNTAX_RE.test(code) && !JS_SYNTAX_RE.test(code)) {
 			return "That looks like Luau, but `code` is JavaScript. Put Luau in the `luau` parameter (omit `code` to run it directly, or call `return await tart.run_luau({ code: luau })`).";
 		}
 		if (code.includes("JSON.parse(") && /unexpected (token|character)/i.test(message)) {
