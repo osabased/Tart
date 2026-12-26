@@ -16,6 +16,7 @@ import { setupTip } from "../init.js";
 import { luauFiles } from "../luau-files.js";
 import { limitOf, pluginTools } from "./plugin-tools.js";
 import { printReturn, renderReturn } from "./render.js";
+import { TART_HAS, type RobloxCall } from "../studio/roblox-tools.js";
 import { OwnWindows } from "./own-windows.js";
 import { Tips, listsWindows, type Step } from "./tips.js";
 import { asReply } from "./wire.js";
@@ -287,6 +288,8 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				const current = await readLive();
 				const shown = current.windows.open.length > 0 ? current.baseTools : [...current.baseTools, ...pluginTools.filter((tool) => !disabled.has(tool.name))];
 				const asked = typeof args.tool === "string" ? args.tool : typeof args.query === "string" ? args.query : undefined;
+				const [isRoblox, tool] = asked?.trim().match(/^(?:tart\.)?roblox(?:[.\s]+(\w+))?(?:\(.*)?$/s) ?? [];
+				if (isRoblox !== undefined && !disabled.has("roblox")) return callTool("roblox", "roblox", { help: tool && `roblox.${tool}`, full: args.full === true }, limits);
 				return { kind: "reply", value: { text: searchCatalog(shown, asked, args.full === true) } };
 			}
 			if (base === "tart_out") {
@@ -300,6 +303,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 			}
 			if (base === "tart_places") return { value: (await readLive()).windows.open.map((window) => window.handle) };
 			if (disabled.has(base)) throw new Error(`Tool "${base}" is disabled.`);
+			if (base === "roblox") return callRoblox(args, limits, place);
 			if (base === "tart_status") {
 				const reply = await callTool(base, base, args, limits);
 				if (own.handles.length > 0) (reply.value as { text: string }).text += `\nopened by this chat: ${own.handles.join(", ")}`;
@@ -340,6 +344,31 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 			// JSON by default, so the script can filter and count before it returns.
 			const asData = answersAsData(base, args) && args.format === undefined;
 			return callTool(nameIn(target, base), base, asData ? { ...args, format: "json" } : args, limits, signature);
+		};
+
+		/** Roblox's own server has other names for the windows, so it is told what this one is known by. */
+		const callRoblox = async (args: Record<string, unknown>, limits: CallLimits, place?: string): Promise<InvokeResult> => {
+			// They would give back what the user took away.
+			if (disabled.size > 0 && TART_HAS.has(String(args.tool))) throw new Error(`Some of Tart's own tools are turned off here, and with them Roblox's that do the same, such as ${args.tool}.`);
+			const { open, returning } = (await readLive()).windows;
+			const isGiven = (args.args as { studio_id?: unknown } | undefined)?.studio_id !== undefined;
+			if (args.tool === undefined || isGiven || (place === undefined && own.handles.length + open.length + returning.length === 0)) return callTool("roblox", "roblox", args, limits);
+			const hint = (handle: string) => `tart.place("${handle}").roblox.${args.tool}(...)`;
+			let window: RobloxCall["window"];
+			let note: string | undefined;
+			try {
+				const found = place === undefined ? await findOwn(mine, hint, limits) : { target: await findTarget(place, hint, limits) };
+				window = found.target.window;
+				note = found.note;
+			} catch (err) {
+				limits.signal.throwIfAborted();
+				// Not every tool is for a window, and which are is known only once the server runs.
+				window = (err as Error).message;
+			}
+			const reply = await callTool("roblox", "roblox", { ...args, window }, limits);
+			// One that was refused ran nowhere.
+			if (note) notes.add(note);
+			return reply;
 		};
 
 		const callTool = async (name: string, base: string, args: Record<string, unknown>, limits: CallLimits, signature?: () => string): Promise<InvokeResult> => {

@@ -147,12 +147,17 @@ In a script, every tool is `await tart.<name>(args)`.
 | `apply_fix` | Writes a fix to the Rojo file, runs your check and takes the fix back if it fails. |
 | `optimization_ledger` | Remembers what was measured, tried and kept in each place. |
 
+| From Roblox's own server | |
+|---|---|
+| `tart.roblox.<tool>` | Calls a tool of the MCP server that comes with Studio, such as `save_place`, `search_asset`, `insert_asset`, `generate_mesh` or `video_capture`. `tart.help("roblox")` lists them. |
+
 Good to know:
 
 - **Several windows:** `await tart.places()` lists the connected windows, and `tart.place("My_Game_3f2a")` picks one.
 - **A window to test in:** `await tart.open("default.project.json")` builds the project and opens it, and from then on `tart.*` goes to that window. Before each playtest it gets the scripts that changed on disk. Tart says so when something else changed too, or when somebody edited in the window by hand.
 - **Rojo and Rogen:** `await tart.sync()` serves the project in your agent's folder and connects Studio to it. When that would delete something only Studio has, or the place never had this project, Tart lists the changes and waits for your yes. Press **Add** beside Rojo in the Tart panel once, then restart Studio.
 - **Ready to play:** a playtest answers once the game has loaded. If yours needs more, such as a round that has begun, write `.tart/ready.server.luau` or `.tart/ready.client.luau`, which returns true when that side can be played. `tart.help("ready")` has an example.
+- **One server instead of two:** with `tart.roblox`, an agent needs no second Studio server for the few things Tart leaves to Roblox's. Turn on **Enable Studio as MCP server** in Studio's Assistant settings. Tart starts that server when an agent first asks for it, tells it which window you mean, and ends it after five minutes without use.
 - **Errors:** a one-player `playtest` started with `variables: true` also shows the local variables where an error happened. This works on Windows, with Studio set to never break on errors.
 - **Building:** `tart.Scene.Lint(root)` in Luau finds floating and buried parts, surfaces that flicker, and collision mistakes.
 - **Icons:** `node server/scripts/icons.mjs spec.json` draws SVG icons as large PNGs, ready for `upload_image`. Run `npm --prefix openpencil-headless install` once before the first one.
@@ -212,7 +217,8 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_MODE` | `code` | `code` gives the agent only `execute`. `hybrid` adds `run_luau`, `query` and `playtest` as tools of their own. `classic` lists every tool. |
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. |
-| `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. |
+| `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. Hiding any also turns off the tools of Roblox's own server that do the same as Tart's, and `roblox` turns off all of that server's. |
+| `TART_ROBLOX_TOOLS` | none | Tools of Roblox's own server that reach past the open place, and stay off until you name them here: `open_cloud_invoke`, `request_permission_change`, `close_place`, `subagent`, `submit_feedback`. |
 | `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for `upload_image`, where Studio can't upload by itself. It needs to read and write assets. |
 | `ROBLOX_GROUP_ID` | none | Uploads images to this group instead of your account. |
 

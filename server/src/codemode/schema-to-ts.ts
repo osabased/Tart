@@ -82,7 +82,7 @@ const CORE: { name: string; note: string; omit?: string[] }[] = [
 	{
 		name: "run_luau",
 		omit: ["format"],
-		note: 'data:{ok,value,logs}. Its changes are one undo step already. On tart in Luau: Find(class) (the place only: game:GetDescendants() adds Studio\'s own) Rows(list,{\'Name\',\'path\'}) input.Click(gui) input.Hold(\'W\',seconds?) input.WalkTo(part|Vector3) input.LookAt(part) input.Use(prompt) (real keys and mouse; more: help(\'input\')) Screen() Make(class,props,parent) Edit(script,{{old,new}}) (stays; returns changed lines) state lib Shot(label?) Film(seconds,count?). Screen() returns what the player sees as short text: words, buttons, prompts in range, what changed. Shot and Film put it in images; Film doesn\'t wait',
+		note: 'data:{ok,value,logs}. Its changes are one undo step. On tart in Luau: Find(class) (the place only: game:GetDescendants() adds Studio\'s own) Rows(list,{\'Name\',\'path\'}) input.Click(gui) input.Hold(\'W\',seconds?) input.WalkTo(part|Vector3) input.LookAt(part) input.Use(prompt) (real keys and mouse; more: help(\'input\')) Screen() Make(class,props,parent) Edit(script,{{old,new}}) (stays; returns changed lines) state lib Shot(label?) Film(seconds,count?). Screen() gives what the player sees as text: words, buttons, prompts, changes. Shot and Film give images; Film doesn\'t wait',
 	},
 	{ name: "query", note: "reads without Luau. data:{total,rows|counts}" },
 	{ name: "search_scripts", omit: ["pattern", "root", "contextLines", "maxResults", "drift"], note: "read scripts: whole if few or named, else matching lines and sizes" },
@@ -109,15 +109,15 @@ export function buildDeclaration(isHidden: (tool: string) => boolean): string {
 		...lines,
 		...(isHidden("define") ? [] : ["define({name,source}) // keep a Luau module as tart.lib.<name>; libs() lists them"]),
 		"place(name).<tool>() // in another window; places() lists them",
-		...(isHidden("open") ? [] : ["open(file) // a .rbxl or Rojo project in a new window: tart.* then goes there; close() when done"]),
-		...(isHidden("sync") ? [] : ["sync() // serve this Rojo or Rogen project into the open window"]),
+		...(isHidden("open") ? [] : ["open(file) // a .rbxl or Rojo project in a new window, where tart.* goes; close() when done"]),
+		...(isHidden("sync") ? [] : ["sync() // serve this Rojo/Rogen project into the open window"]),
 		"out(id,{offset?,limit?,grep?}) // rest of a clipped reply",
 		"status()",
-		`help(name) // arguments of any tool: ${others.join(", ")}`,
+		`help(name) // a tool's arguments: ${others.join(", ")}${isHidden("roblox") ? "" : ", roblox (Roblox's own: save_place, assets, video)"}`,
 	].join("\n");
 }
 
-function summarize(text: unknown, maxChars: number): string {
+export function summarize(text: unknown, maxChars: number): string {
 	if (typeof text !== "string") return "";
 	const clean = text.replace(/\s+/g, " ").trim();
 	if (clean.length <= maxChars) return clean;

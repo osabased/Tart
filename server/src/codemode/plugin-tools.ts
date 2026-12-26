@@ -32,7 +32,11 @@ const limits = new Map(definitions.map(({ name, timeoutMs }) => [name, timeoutMs
 /** These run as run_luau calls. */
 const RUNS_LUAU = new Set(["query", "define"]);
 
+/** For a tool of Roblox's own server: some of what it generates takes minutes, without a word in between. */
+export const ROBLOX_CALL_MS = 180_000;
+
 /** How long the bridge gives a call to this tool, starting over when it reports progress. */
 export function limitOf(tool: string): number {
+	if (tool === "roblox") return ROBLOX_CALL_MS;
 	return limits.get(RUNS_LUAU.has(tool) ? "run_luau" : tool) ?? config.callTimeoutMs;
 }

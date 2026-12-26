@@ -34,6 +34,7 @@ import { NO_PLACE, findWindows, withWindows, withoutWindows } from "./bridge/win
 import type { ProgressUpdate, Session } from "./bridge/session.js";
 import { OpenedWindows } from "./studio/opened.js";
 import { findPlace } from "./studio/place-files.js";
+import { RobloxTools } from "./studio/roblox-tools.js";
 import { findServable } from "./studio/serving.js";
 import { Syncing } from "./studio/syncing.js";
 import { WAITING_FOR_ITS_TURN } from "./studio/starts.js";
@@ -338,10 +339,11 @@ const HYBRID_MODE_INSTRUCTIONS =
 	"Tart reads, edits, playtests and captures the open Roblox Studio place. Use `query`, `run_luau` or `playtest` for a single step, and `execute` for anything longer.";
 
 /** Adds the tools this server builds out of the plugin's own. */
-export function enhancedService(service: ToolService): ToolService {
+export function enhancedService(service: ToolService, roblox = new RobloxTools()): ToolService {
 	return {
 		list: async () => withServerTools(await service.list()),
 		call: async (name, given, onProgress, limits) => {
+			if (name === "roblox") return roblox.call(given, onProgress, limits);
 			let args: Record<string, unknown>;
 			try {
 				args = luauFiles.fill(name.replace(/^.*__/, ""), given);

@@ -9,7 +9,7 @@ const DEFAULT_MAX_MESSAGE_MB = 64;
 
 const stateDir = process.env.TART_HOME ?? join(homedir(), ".tart");
 
-function parseDisabledTools(raw: string | undefined): ReadonlySet<string> {
+function parseNames(raw: string | undefined): ReadonlySet<string> {
 	if (!raw) return new Set();
 	return new Set(
 		raw
@@ -41,7 +41,9 @@ export const config = {
 	mode: parseMode(process.env.TART_MODE),
 	/** Whether a chat that begins in a game's folder has its places synced without asking. */
 	autoSync: process.env.TART_AUTO_SYNC !== "0",
-	disabledTools: parseDisabledTools(process.env.TART_DISABLED_TOOLS),
+	disabledTools: parseNames(process.env.TART_DISABLED_TOOLS),
+	/** Tools of Roblox's own server that stay off unless the user names them here: see roblox-tools.ts. */
+	robloxTools: parseNames(process.env.TART_ROBLOX_TOOLS),
 	/** How long a window that dropped is waited for. Its plugin dials again after 1s, then after 2s more. */
 	returnMs: 3_500,
 	/** One runaway GetDescendants dump shouldn't be able to wedge the server. */

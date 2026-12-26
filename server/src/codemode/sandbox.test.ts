@@ -290,7 +290,7 @@ describe("a place", () => {
 			tools: ["query", "run_luau"],
 			invoke: async () => ({ value: null }),
 		});
-		assert.deepEqual(value, [["close", "sync", "query", "run_luau"], true, true, false, "function"]);
+		assert.deepEqual(value, [["close", "sync", "roblox", "query", "run_luau"], true, true, false, "function"]);
 	});
 });
 
