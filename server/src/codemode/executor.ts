@@ -61,6 +61,8 @@ const PATIENCE = {
 const WATCH_MS = 100;
 /** Threads kept ready: a second one only after two scripts ran at once. */
 const MAX_IDLE = 2;
+/** How long they are kept for the next script. One takes about 0.3 s to start, and 40 MB for as long as it is there. */
+const KEEP_MS = 10 * 60_000;
 
 /** One line on what a stopped script may have left half done, or nothing if it changed nothing. */
 function leftBehind(calls: ReadonlyMap<string, number>): string {
@@ -199,14 +201,24 @@ class SandboxThread {
 export class QuickJsExecutor implements CodeExecutor {
 	private readonly idle: SandboxThread[] = [];
 	private readonly patience: typeof PATIENCE;
+	private letsGo: NodeJS.Timeout | undefined;
 
-	constructor(patience: Partial<typeof PATIENCE> = {}) {
+	constructor(patience: Partial<typeof PATIENCE> = {}, private readonly keepMs = KEEP_MS) {
 		this.patience = { ...PATIENCE, ...patience };
 	}
 
+	/** How many threads wait for a script. None before the first one: most chats never send any. */
+	get ready(): number {
+		return this.idle.filter(({ alive }) => alive).length;
+	}
+
 	/** Readies a thread ahead of the next script, which would otherwise wait for it to start. */
-	prepare(): void {
-		if (!this.idle.some(({ alive }) => alive)) this.idle.push(new SandboxThread(this.patience));
+	private keepReady(): void {
+		if (this.ready === 0) this.idle.push(new SandboxThread(this.patience));
+		clearTimeout(this.letsGo);
+		this.letsGo = setTimeout(() => {
+			for (const thread of this.idle.splice(0)) thread.stop("not needed");
+		}, this.keepMs).unref();
 	}
 
 	async execute(code: string, options: ExecutionOptions): Promise<ExecutionResult> {
@@ -218,7 +230,7 @@ export class QuickJsExecutor implements CodeExecutor {
 		} finally {
 			if (this.idle.length < MAX_IDLE) this.idle.push(thread);
 			else thread.stop("not needed");
-			this.prepare();
+			this.keepReady();
 		}
 	}
 }

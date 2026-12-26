@@ -265,6 +265,16 @@ describe("the sandbox's thread", () => {
 		assert.equal((await run(5)).value, 5);
 		assert.equal(ended.mock.callCount(), 2);
 	});
+
+	it("starts with the first script, and is let go when no other comes for a while", async () => {
+		const executor = new QuickJsExecutor({}, 0);
+		const run = (n: number) => executor.execute(`return ${n};`, { deadline: new Deadline(20_000), invoke: async () => ({ value: null }) });
+		assert.equal(executor.ready, 0);
+		assert.equal((await run(1)).value, 1);
+		assert.equal(executor.ready, 1);
+		while (executor.ready > 0) await new Promise((resolve) => setTimeout(resolve, 1));
+		assert.equal((await run(2)).value, 2);
+	});
 });
 
 describe("a reply the script never looked into", () => {
