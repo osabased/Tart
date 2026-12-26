@@ -25,12 +25,14 @@ end
 Spec["every full name resolves to its instance, dots in names included"] = function()
 	local Path, storage = resolver()
 	local card = make("Card", storage)
-	for _, instance in { card, make("Card.story", card), make("v1.2", make("Card.old", storage)), make("Deep", make("a.b.c", storage)) } do
+	make("Dr", storage)
+	for _, instance in { card, make("Card.story", card), make("v1.2", make("Card.old", storage)), make("Deep", make("a.b.c", storage)), make("Dr.", storage), make("Loading...", storage), make("In", make("..", storage)) } do
 		for _, path in { instance:GetFullName(), `game.{instance:GetFullName()}` } do
 			local found, why = Path.Resolve(path)
 			assert(found == instance, `{path}: {why}`)
 		end
 	end
+	assert(Path.Resolve("") and Path.Resolve("").GetFullName() == "game", "a tool's empty root is the whole place")
 	assert(Path.Resolve("workspace") and Path.Resolve("workspace").ClassName == "Workspace", "workspace is a global in Luau, so people write it")
 end
 

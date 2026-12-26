@@ -17,12 +17,9 @@ local CLIENT_COPIES: { [string]: string } = {
 
 local Path = {}
 
+-- An empty segment stays, since a name can end in a dot ("Loading...").
 local function split(path: string): { string }
-	local segments: { string } = {}
-	for segment in string.gmatch(path, "[^%.]+") do
-		table.insert(segments, segment)
-	end
-	return segments
+	return if path == "" then {} else string.split(path, ".")
 end
 
 -- The names from the service down. What to send where a path is read by something other than Resolve, since a dotted
