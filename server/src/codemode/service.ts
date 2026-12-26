@@ -100,6 +100,9 @@ function tryParseJson(text: string): unknown {
 /** What Exec/Serialize.luau says where it leaves something out. */
 const CUT = / more entries not shown|\.\.\. \(\+\d+ more\)|<table, too deep>/;
 
+/** What mcp.ts ends a long read with, for `ifRevision`, which no script is told of. */
+const REVISION = /\n\[revision [\w-]{16}\]$/;
+
 /** Enough of it for an agent to see whether it is the one it meant. */
 function gistOf(luau: LuauPayload): string {
 	const starts = (text: string) => JSON.stringify(text.trim().slice(0, 60));
@@ -368,7 +371,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				if (block.type === "image") images.push(block);
 				else if (block.type === "text") textParts.push(block.text);
 			}
-			const text = textParts.join("\n");
+			const text = args.ifRevision === undefined ? textParts.join("\n").replace(REVISION, "") : textParts.join("\n");
 			if (result.isError) {
 				// The script gets no data of a call that failed, so what its text leaves out is kept.
 				const isCut = result.structuredContent && CUT.test(text);
