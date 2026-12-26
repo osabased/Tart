@@ -52,6 +52,109 @@ describe("a tool's name", () => {
 	});
 });
 
+describe("a script that is one whole function", () => {
+	it("is told from one below a line of slashes at once", async () => {
+		const line = "/".repeat(5_000);
+		const { value } = await shared.execute(`${line}\n${line}\nconst a = 1;\nreturn a;`, { deadline: new Deadline(5_000), tools: [], invoke: async () => ({ value: {} }) });
+		assert.equal(value, 1);
+	});
+
+	const answered = async (code: string) => {
+		let calls = 0;
+		const { value, error, returned } = await shared.execute(code, { deadline: new Deadline(5_000), tools: ["run_luau"], invoke: async () => (calls++, { value: { data: 7 } }) });
+		assert.equal(error, undefined, code);
+		return { calls, value, returned: returned !== undefined };
+	};
+	const BODY = '{\n\tconst r = await tart.run_luau({ code: "x" });\n\treturn r.data;\n}';
+
+	it("runs, in every way one is written", async () => {
+		for (const code of [
+			`async () => ${BODY}`,
+			`// what it does\n/* and */ /* why */\nasync () => ${BODY};\n`,
+			`(async () => ${BODY})`,
+			`async function () ${BODY}`,
+			`async function main() ${BODY}`,
+			`async function main() ${BODY} // done`,
+			`async function main(): Promise<number> ${BODY}`,
+			`async function main() ${BODY.replace("return r.data", "return r ? r.data : main()")}`,
+			`async function main() ${BODY}; /* done */\n// { and out }\n`,
+			`async () => ${BODY}; // done`,
+			`async (): Promise<number> => ${BODY}`,
+			`async (tart) => ${BODY}`,
+			`(async () => ${BODY})();`,
+			`(async function () ${BODY});`,
+			`(async function () ${BODY}());`,
+			`((async function main() ${BODY})) // done`,
+			`(async () => ${BODY})().catch((err) => console.error(err)); // done`,
+			`(async (): Promise<number> => ${BODY}); // done`,
+			`((tart) => ${BODY.replace("await ", "").replace("return r.data", "return r.then((all) => all.data)")})`,
+			`async function main() ${BODY}\nreturn await main();`,
+		]) {
+			assert.deepEqual(await answered(code), { calls: 1, value: 7, returned: true }, code);
+		}
+	});
+
+	it("keeps a string at its end that looks like a comment", async () => {
+		for (const code of ['async () => "ready; // ok"', 'function main() { return "ready; // ok" }']) assert.equal((await answered(code)).value, "ready; // ok", code);
+	});
+
+	it("may have a line in it that begins with a bracket", async () => {
+		assert.equal((await answered("function main() {\n[1, 2].forEach((n) => n);\nif (tart) {}\n(() => {})();\nreturn 7;\n}")).value, 7);
+	});
+
+	it("has returned nothing when it doesn't, like any other script", async () => {
+		for (const code of ['async () => { await tart.run_luau({ code: "x" }); }', '(async () => { await tart.run_luau({ code: "x" }); })();', 'await tart.run_luau({ code: "x" });']) {
+			assert.deepEqual(await answered(code), { calls: 1, value: undefined, returned: false }, code);
+		}
+	});
+
+	it("isn't a helper with a line below that would call it in brackets", async () => {
+		for (const line of ['(() => { console.log(check("a")); })();', '  (() => { console.log(check("a")); })(); // {}', '(() => { console.log(check("a")); })(); // {}', '["a"].forEach((one) => console.log(check(one)));', 'console.log(check("a"));']) {
+			const { error, logs } = await run(`function check(one) {\n\treturn one + 1;\n}\n${line}`);
+			assert.deepEqual([error, logs], [undefined, ["a1"]], line);
+		}
+		for (const start of ["async function", "async /* a */ function", "/* a */ async /* b */ /* c */ function /* d */", "async // a\nfunction", "// a\rfunction", "function*", "function /* a */ *"]) {
+			const { logs } = await run(`${start} check() { console.log("wrong"); }\n(() => console.log("right"))();`);
+			assert.deepEqual(logs, start.includes("\n") ? [] : ["right"], start);
+		}
+	});
+
+	it("is only called, and only waited for, when that is all there is", async () => {
+		for (const code of [
+			'(() => { console.log("right"); return () => console.log("wrong"); })();',
+			'(async () => { console.log("right"); return () => console.log("wrong"); })();',
+			'(console.log("right"), { then() { console.log("wrong"); } });',
+			'(() => ({ then: console.log("right") ?? (() => console.log("wrong")) }))();',
+			'(() => console.log(typeof given === typeof result ? "right" : "wrong"))();',
+			'(function check() { console.log("right"); return check; })();',
+			'(function () { console.log("right"); return () => console.log("wrong"); }());',
+			'(() => console.log("right"))() ?? "done";',
+			'(() => (console.log("right"), { cleanup: () => console.log("wrong") }))().cleanup;',
+			'(() => console.log("wrong")) && console.log("right");',
+			'(() => console.log("wrong")).name || (() => console.log("wrong")); console.log("right");',
+			'(() => console.log("wrong"), console.log("right"));',
+			'(function () { console.log("wrong"); }, status); // no call\nconsole.log("right");',
+			'(function () { console.log("wrong"); }, tart, console.log("right"));',
+			'() => console.log("wrong"), console.log("right");',
+			'(() => console.log("wrong")), () => console.log("wrong"); console.log("right");',
+		]) {
+			const { error, logs } = await run(code);
+			assert.deepEqual([error, logs], [undefined, ["right"]], code);
+		}
+	});
+
+	it("still has its own lines, and its `finally` counts as cleanup", async () => {
+		assert.match((await run("async () => {\n\tconst r = {};\n\treturn r.x.y;\n}")).error!, /\(line 3\)$/);
+		const called: string[] = [];
+		const { error } = await shared.execute("async () => { try { await new Promise((r) => setTimeout(r, 60000)); } finally { await tart.get_logs(); } }", {
+			deadline: new Deadline(50),
+			invoke: async (name) => (called.push(name), { value: null }),
+		});
+		assert.match(error!, /timed out/);
+		assert.deepEqual(called, ["get_logs"]);
+	});
+});
+
 describe("sandbox timers", () => {
 	it("waits, passes args, and fires in delay order", async () => {
 		const startedAt = Date.now();

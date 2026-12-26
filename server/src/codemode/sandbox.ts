@@ -23,8 +23,52 @@ const MAX_REFUSALS = 20;
 /** Errors that say nothing of where. Any other is the script's own, or a tool's. */
 const ENGINE_ERRORS = new Set(["SyntaxError", "TypeError", "ReferenceError", "RangeError"]);
 
-function wrapScript(code: string): string {
-	return `(async function (__nothing__, __cleanup__) {\n${code}\n;return __nothing__;\n})`;
+/** A way to run a script. `proof` has to parse for it to be what the script means. */
+interface Wrapped {
+	source: string;
+	proof?: string | undefined;
+}
+
+const NOTHING_SAID = String.raw`[\s;]|//.*(?:[\n\r\u2028\u2029]|$)|/\*(?:(?!\*/)[^])*\*/`;
+/** What it captures is the bracket before the function, if there is one. */
+const STARTS_AS_FUNCTION = new RegExp(String.raw`^(?:${NOTHING_SAID})*(\((?:${NOTHING_SAID}|\()*)?(?:async\b|function\b|[\w$]+\s*=>|\([^()]*\)\s*(?::[^=]*)?=>)`);
+const IN_BRACKETS = new RegExp(`^(?:${NOTHING_SAID})*\\(([^]*)\\)(?:${NOTHING_SAID})*$`);
+const DECLARES = new RegExp(String.raw`^((?:${NOTHING_SAID})*(?:async\b(?:${NOTHING_SAID})*)?)function\b(\s*\*?\s*(?=\())?`);
+/** With what follows it, and without: the same characters at the end of a string are part of the function, and only the first of these then parses. */
+const ENDS = [/;\s*$/, new RegExp(`;(?:${NOTHING_SAID})*$`)];
+
+const CALLED = "given(tart)";
+const AWAITED = "given instanceof Promise ? given : undefined";
+
+function wrapFunction(code: string, runs: string): string {
+	return `(async function (__nothing__, __cleanup__) {\nreturn (async (given) => {const result = await (${runs});return result === undefined ? __nothing__ : result;})((${code}\n));\n})`;
+}
+
+/**
+ * What only parses when `code` is one function and nothing else, or nothing if it can't be one. In brackets, what follows a declaration could call it:
+ * as a method it can't be called there, and an arrow function never can. As a key it can't hold a comma.
+ */
+function proofOfOne(code: string): string | undefined {
+	let one = code;
+	while (STARTS_AS_FUNCTION.exec(one)?.[1]) {
+		if (!IN_BRACKETS.test(one)) return undefined;
+		one = one.replace(IN_BRACKETS, "$1");
+	}
+	const method = one.replace(DECLARES, (_, before: string, nameless?: string) => before + (nameless === undefined ? "" : `${nameless}main`));
+	return `(() => ({[${one}\n]: 0, ${method === one ? "" : `${method}\n`}}))`;
+}
+
+/** One whole function would never run as a statement, and nobody would wait for one that is called at once. */
+function waysToRun(code: string): Wrapped[] {
+	const asScript = { source: `(async function (__nothing__, __cleanup__) {\n${code}\n;return __nothing__;\n})` };
+	const start = STARTS_AS_FUNCTION.exec(code);
+	if (!start) return [asScript];
+	const whole = ENDS.map((end) => code.replace(end, ""));
+	return [
+		...whole.map((one) => ({ source: wrapFunction(one, CALLED), proof: proofOfOne(one) })).filter(({ proof }) => proof !== undefined),
+		...(start[1] ? whole.map((one) => ({ source: wrapFunction(one, AWAITED) })) : []),
+		asScript,
+	];
 }
 
 /** Fallback TS type-stripper used only when QuickJS rejects a snippet with a SyntaxError. */
@@ -359,22 +403,34 @@ export class Sandbox {
 
 	/** The script as a function, or what is wrong with it. */
 	private compile(code: string): QuickJSHandle | string {
-		// Raw JS first; Node's type stripper only runs when QuickJS rejects the syntax.
-		let source = wrapScript(code);
-		let main = this.parse(source);
-		if (typeof main === "string") {
-			const problem = main;
-			source = stripTsFallback(source) ?? source;
-			main = this.parse(source);
-			if (typeof main === "string") return problem;
+		const ways = waysToRun(code);
+		let problem = "";
+		for (const { source, proof } of ways) {
+			if (proof !== undefined && this.faultOf(proof) !== undefined) continue;
+			const main = this.parse(source);
+			if (typeof main !== "string") return this.withMarks(source, main);
+			problem = main;
 		}
-		const marked = markCleanup(source, (changed) => {
-			const parsed = this.parse(changed);
-			if (typeof parsed === "string") return parsed;
-			parsed.dispose();
-			return undefined;
-		});
+		// Raw JS first; Node's type stripper only runs when QuickJS rejects the syntax.
+		for (const { source, proof } of ways) {
+			if (proof !== undefined && this.faultOf(stripTsFallback(proof) ?? proof) !== undefined) continue;
+			const stripped = stripTsFallback(source);
+			const main = stripped === undefined ? "" : this.parse(stripped);
+			if (typeof main !== "string") return this.withMarks(stripped!, main);
+		}
+		return problem;
+	}
+
+	private withMarks(source: string, main: QuickJSHandle): QuickJSHandle | string {
+		const marked = markCleanup(source, (changed) => this.faultOf(changed));
 		return marked === source ? main : this.parse(marked);
+	}
+
+	private faultOf(source: string): string | undefined {
+		const parsed = this.parse(source);
+		if (typeof parsed === "string") return parsed;
+		parsed.dispose();
+		return undefined;
 	}
 
 	/** `source` as a function, or what the parser has against it. It is a lone function expression, so evaluating it runs nothing. */
