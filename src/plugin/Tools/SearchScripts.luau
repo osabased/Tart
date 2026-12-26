@@ -143,7 +143,7 @@ end
 
 type Range = { first: number, last: number }
 -- `ranges` are the only lines asked for, unless there are none.
-type Read = { path: string, className: string, source: string, ranges: { Range } }
+type Read = { instance: Instance, path: string, className: string, source: string, ranges: { Range } }
 -- Where the text has what is looked for, or nil. Raises for a pattern that is malformed there.
 type Finder = (text: string) -> number?
 
@@ -251,7 +251,9 @@ local function chooseNamed(scripts: { Instance }, names: { string }, rangesOf: {
 		-- Second, since a script's own name may end like this.
 		local called, first, dash, last = string.match(given, "^(.+):(%d+)(%-?)(%d*)$")
 		if called and not isKnown then
-			find(called, { first = math.max(tonumber(first) :: number, 1), last = tonumber(last) or (if dash == "" then tonumber(first) :: number else math.huge) })
+			local from: number = tonumber(first) :: number
+			local to: number = tonumber(last) or (if dash == "" then from else math.huge)
+			find(called, { first = math.max(math.min(from, to), 1), last = math.max(from, to, 1) })
 		end
 		if not isKnown then return nil, `no script is called {given}, or is in something called that` end
 	end
@@ -385,7 +387,7 @@ function Tool.Run(arguments: Arguments): Result
 	local reads: { Read } = {}
 	-- As the editor has it, which is what tart.Edit looks for text in.
 	local unreadable: number = readEach(scripts, Query.ReadSource, function(instance, source)
-		table.insert(reads, { path = instance:GetFullName(), className = instance.ClassName, source = source, ranges = rangesOf[instance] or {} })
+		table.insert(reads, { instance = instance, path = instance:GetFullName(), className = instance.ClassName, source = source, ranges = rangesOf[instance] or {} })
 	end)
 	local out: { string } = {}
 	local function answer(): Result
@@ -427,7 +429,20 @@ function Tool.Run(arguments: Arguments): Result
 		break
 	end
 	if #matching == 0 then
-		table.insert(out, `no script under {if root == game then "the place" else root:GetFullName()} matched`)
+		local isScoped: boolean = named ~= nil and #named > 0
+		local parts: { [Instance]: { Range } } = {}
+		local chosen = if isScoped then nil else chooseNamed(scripts, { query }, parts)
+		table.insert(out, `no script under {if root == game then "the place" else root:GetFullName()} matched{if chosen then ", but this is called that:" else ""}`)
+		local called: { Read } = {}
+		local isPart: boolean = false
+		for _, read in reads do
+			if not chosen or not table.find(chosen, read.instance) then continue end
+			table.insert(called, read)
+			read.ranges = parts[read.instance]
+			isPart = isPart or #read.ranges > 0
+		end
+		local show = if not arguments.listOnly and (isPart or totalOf(called) <= FOUND_WHOLE_CHARS) then showWhole else showSizes
+		show(called, out)
 		return answer()
 	end
 
