@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -63,9 +63,9 @@ test("a look at one folder doesn't miss the files that belong elsewhere", () => 
 });
 
 /** A project of these files, as text or as what their JSON holds. */
-function projectOf(tree: object, files: Record<string, unknown>) {
+function projectOf(tree: object, files: Record<string, unknown>, settings = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "tart-rojo-"));
-	for (const [name, held] of Object.entries({ ...files, "default.project.json": { name: "Game", tree } })) {
+	for (const [name, held] of Object.entries({ ...files, "default.project.json": { name: "Game", tree, ...settings } })) {
 		mkdirSync(dirname(join(dir, name)), { recursive: true });
 		writeFileSync(join(dir, name), typeof held === "string" ? held : JSON.stringify(held));
 	}
@@ -84,6 +84,20 @@ test("the script of a mounted folder's own init file is compared like any other"
 	assert.deepEqual(said(map.compare([script("ReplicatedStorage/Shared", "ModuleScript", 1), ...inside])), ["differs: ReplicatedStorage.Shared"]);
 	assert.equal(map.fileFor(["ReplicatedStorage", "Shared"], "ModuleScript"), join(dir, "src/shared/init.luau"));
 	assert.deepEqual(map.compare([script("ReplicatedStorage/Shared"), script("ReplicatedStorage/Bare"), ...inside]), { drift: [], skipped: 1 }, "one beside a mounted folder of its name is Studio's own");
+});
+
+test("a module and a client script of one name are two files, and each is missed when only the other is in Studio", () => {
+	const { map } = projectOf({ ReplicatedStorage: { $path: "src" } }, { "src/Shop.luau": SOURCE, "src/Shop.client.luau": SOURCE });
+	const [module, client] = [script("ReplicatedStorage/Shop"), script("ReplicatedStorage/Shop", "LocalScript")];
+	assert.deepEqual(map.compare([module, client]).drift, []);
+	for (const [has, file] of [[module, "Shop.client.luau"], [client, "Shop.luau"]] as const) {
+		assert.deepEqual(map.compare([has]).drift.map(({ problem, file }) => `${problem}: ${basename(file!)}`), [`not in studio: ${file}`]);
+	}
+});
+
+test("a file that is mounted twice is missed at the place that lacks it", () => {
+	const { map } = projectOf({ ReplicatedStorage: { A: { $path: "Shop.luau" }, B: { $path: "Shop.luau" } } }, { "Shop.luau": SOURCE });
+	assert.deepEqual(said(map.compare([script("ReplicatedStorage/A")])), ["not in studio: ReplicatedStorage.B"]);
 });
 
 test("a mounted file is compared, and so is a path that may be missing", () => {
@@ -108,7 +122,9 @@ test("a package with a project file of its own is what that file makes of it", (
 });
 
 test("a script that no script file makes, or that Rojo leaves alone, is no drift", () => {
-	const { map } = projectOf({ ReplicatedStorage: { $path: "src", Kept: { $className: "Folder" }, Open: { $path: "open", $ignoreUnknownInstances: true } } }, {
+	const own = { $className: "Folder", $ignoreUnknownInstances: true };
+	const { map } = projectOf({ ReplicatedStorage: { $path: "src", Kept: { $className: "Folder" }, Both: own, Open: { $path: "open", $ignoreUnknownInstances: true } } }, {
+		"src/Both/C.luau": SOURCE,
 		"src/data.json": {},
 		"src/wally.toml": "",
 		"src/Hut.rbxm": "",
@@ -116,8 +132,8 @@ test("a script that no script file makes, or that Rojo leaves alone, is no drift
 		"src/Loose/Under/A.luau": SOURCE,
 		"open/B.luau": SOURCE,
 	});
-	const others = ["data", "wally", "Hut", "Hut/Door", "Kept/Own", "Loose/Own", "Open/Own"].map((name) => script(`ReplicatedStorage/${name}`));
-	const synced = [script("ReplicatedStorage/Loose/Under/A"), script("ReplicatedStorage/Open/B")];
+	const others = ["data", "wally", "Hut", "Hut/Door", "Kept/Own", "Both/Own", "Loose/Own", "Open/Own"].map((name) => script(`ReplicatedStorage/${name}`));
+	const synced = [script("ReplicatedStorage/Both/C"), script("ReplicatedStorage/Loose/Under/A"), script("ReplicatedStorage/Open/B")];
 	assert.deepEqual(map.compare([...others, ...synced]), { drift: [], skipped: others.length });
 	assert.deepEqual(said(map.compare([...synced, script("ReplicatedStorage/Loose/Under/New")])), ["not on disk: ReplicatedStorage.Loose.Under.New"]);
 });
@@ -128,6 +144,7 @@ test("every script Rojo makes of a project has the same file here", () => {
 		...["src/server/Main.server.luau", "src/server/Own.plugin.luau", "src/client/init.client.luau", "one.luau", "two.server.luau", "opt/A.luau", "vendor/P.luau"],
 		...["a_p@1.0.0/p/lib/init.lua", "a_p@1.0.0/p/lib/In.lua", "a_p@1.0.0/p/tests/x.lua", "a_q@1.0.0/q/lib/B.luau", "a_q@1.0.0/q/f.luau", "a_r@1.0.0/r/lib/init.luau"].map((name) => `vendor/_Index/${name}`),
 	];
+	const ignored = ["src/client/a.spec.luau", "src/client/mocks/In.luau", "src/client/[old]/In.luau", "src/client/b]/In.luau", "src/client/In/init.spec.luau", "src/server/deep/In.luau", "src/server/b,c.test.luau", "vendor/_Index/a_p@1.0.0/p/lib/deep/x.luau"];
 	const { dir, map } = projectOf(
 		{
 			$className: "DataModel",
@@ -144,13 +161,14 @@ test("every script Rojo makes of a project has the same file here", () => {
 			StarterPlayer: { StarterPlayerScripts: { Client: { $path: "src/client", Extra: { $path: "one.luau" } } } },
 		},
 		{
-			...Object.fromEntries(scriptFiles.map((name) => [name, SOURCE])),
+			...Object.fromEntries([...scriptFiles, ...ignored].map((name) => [name, SOURCE])),
 			"src/shared/data.json": {},
-			"vendor/_Index/a_p@1.0.0/p/default.project.json": { name: "p", tree: { $path: "lib" } },
+			"vendor/_Index/a_p@1.0.0/p/default.project.json": { name: "p", globIgnorePaths: ["lib/deep"], tree: { $path: "lib" } },
 			"vendor/_Index/a_q@1.0.0/q/default.project.json": { name: "Named", tree: { $className: "Folder", In: { $path: "lib" }, F: { $path: "f.luau" } } },
 			"vendor/_Index/a_r@1.0.0/r/default.project.json": { tree: { $path: "lib" } },
 			"vendor/other.project.json": { name: "Else", tree: { $path: "_Index/a_q@1.0.0/q/lib" } },
 		},
+		{ globIgnorePaths: ["**/*.{spec,test}.luau", "**/mock[r-t]/**", "**/[[]old[]]/**", "**/b[^a]/**", `src${sep}server${sep}deep${sep}*`, "**/init.luau"] },
 	);
 	copyFileSync(fileURLToPath(new URL("../../rokit.toml", import.meta.url)), join(dir, "rokit.toml"));
 

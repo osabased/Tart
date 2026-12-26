@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 
 /** The names from the service down: a name can hold a dot, so a dotted path can't be taken apart again. */
 export type Names = string[];
@@ -78,11 +78,17 @@ export class RojoMap {
 	private readonly files = new Map<string, Map<string, string>>();
 	/** By path: whether Rojo takes away what it has no file for there. Where nothing is said, what is above it decides. */
 	private readonly isWhole = new Map<string, boolean>();
+	/** What a project says to pass over, and the folder it is said of. */
+	private readonly ignored: { base: string; glob: RegExp }[] = [];
 	isEmpty = true;
 
 	constructor(readonly projectPath: string) {
-		const project = JSON.parse(readFileSync(projectPath, "utf8")) as Record<string, unknown>;
-		this.collect(project.tree, [], dirname(projectPath));
+		this.read(JSON.parse(readFileSync(projectPath, "utf8")), [], dirname(projectPath));
+	}
+
+	private read({ tree, globIgnorePaths }: Record<string, unknown>, path: Names, base: string): void {
+		if (Array.isArray(globIgnorePaths)) this.ignored.push(...globIgnorePaths.map((glob) => ({ base: base + sep, glob: new RegExp(`^${globSource(sep === "\\" ? String(glob).replaceAll("\\", "/") : String(glob))}$`) })));
+		this.collect(tree, path, base);
 	}
 
 	private collect(node: unknown, path: Names, base: string): void {
@@ -112,9 +118,13 @@ export class RojoMap {
 			this.addProject(join(dir, project.name), path, isNamed);
 			return;
 		}
-		this.isWhole.set(JSON.stringify(path), true);
+		// The tree may name a folder in here too, and say to leave alone what is in it.
+		if (!this.isWhole.has(JSON.stringify(path))) this.isWhole.set(JSON.stringify(path), true);
 		for (const entry of entries) {
 			const full = join(dir, entry.name);
+			// What makes the folder itself counts in any case.
+			const isOwn = entry.name === "init.meta.json" || SCRIPT_FILE.exec(entry.name)?.[1] === "init";
+			if (!isOwn && this.ignored.some(({ base, glob }) => full.startsWith(base) && glob.test(full.slice(base.length).replaceAll(sep, "/")))) continue;
 			const isFolder = entry.isDirectory() || (entry.isSymbolicLink() && statSync(full, { throwIfNoEntry: false })?.isDirectory());
 			if (isFolder) this.addFolder(full, [...path, entry.name], false);
 			else this.addFile(full, path, false);
@@ -145,14 +155,18 @@ export class RojoMap {
 
 	/** A package's own project, which says what it is called unless the tree that led here does. */
 	private addProject(file: string, path: Names, isNamed: boolean): void {
-		const { name, tree } = readJson(file);
-		this.collect(tree, !isNamed && typeof name === "string" ? [...path.slice(0, -1), name] : path, dirname(file));
+		const project = readJson(file);
+		this.read(project, !isNamed && typeof project.name === "string" ? [...path.slice(0, -1), project.name] : path, dirname(file));
 	}
 
 	/** The disk file backing a DataModel path, or undefined when Rojo doesn't manage it. */
 	fileFor(path: Names, className: string): string | undefined {
+		return this.filesFor(path, className)[0];
+	}
+
+	private filesFor(path: Names, className: string): string[] {
 		const files = this.files.get(JSON.stringify(path));
-		return (SUFFIXES[className] ?? MODULE_SUFFIXES).map((suffix) => files?.get(suffix)).find((file) => file !== undefined);
+		return (SUFFIXES[className] ?? MODULE_SUFFIXES).flatMap((suffix) => files?.get(suffix) ?? []);
 	}
 
 	/** Whether a script there that has no file is drift, not someone else's business. */
@@ -180,9 +194,11 @@ export class RojoMap {
 				skipped += 1;
 				continue;
 			}
-			seen.add(JSON.stringify(script.path));
+			const files = this.filesFor(script.path, script.className);
+			const key = JSON.stringify(script.path);
+			for (const file of files.length > 0 ? files : (this.files.get(key)?.values() ?? [])) seen.add(key + file);
 
-			const file = this.fileFor(script.path, script.className);
+			const [file] = files;
 			if (!file) {
 				drift.push({ path: script.path.join("."), problem: "not on disk" });
 				continue;
@@ -195,8 +211,8 @@ export class RojoMap {
 		// A file Studio never received shows up too.
 		for (const [key, files] of this.files) {
 			const path = JSON.parse(key) as Names;
-			if (seen.has(key) || !root.every((name, index) => path[index] === name)) continue;
-			for (const file of files.values()) drift.push({ path: path.join("."), file, problem: "not in studio" });
+			if (!root.every((name, index) => path[index] === name)) continue;
+			for (const file of files.values()) if (!seen.has(key + file)) drift.push({ path: path.join("."), file, problem: "not in studio" });
 		}
 		return { drift, skipped };
 	}
@@ -209,6 +225,16 @@ function readJson(file: string): Record<string, unknown> {
 	} catch {
 		return {};
 	}
+}
+
+/** A glob as Rojo reads it, where `*` crosses folders too. */
+function globSource(glob: string): string {
+	return glob.replace(/\{([^{}]*)\}|\[([!^]?)(\]?[^\]]*)\]|\\.|\*\*\/|\*+|\?|[.+^$()|[\]\\]/g, (part, choices?: string, not?: string, letters?: string) => {
+		if (choices !== undefined) return `(?:${choices.split(",").map(globSource).join("|")})`;
+		if (letters !== undefined) return `[${not && "^"}${letters.replace(/[\\\]^]/g, "\\$&")}]`;
+		if (/^\\./.test(part)) return part.replace(/\\(?=\w)/, "");
+		return { "**/": "(?:.*/)?", "?": "." }[part] ?? (part.startsWith("*") ? ".*" : `\\${part}`);
+	});
 }
 
 /** The project of the chat that asked, or why there is none. Read anew, since the bridge outlives many edits of it. */
