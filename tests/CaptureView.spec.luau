@@ -66,6 +66,8 @@ type Options = {
 	turned: string?,
 	-- What stands in the workspace: name, middle and size.
 	parts: { { any } }?,
+	-- How much terrain there is.
+	cells: number?,
 }
 
 -- A Studio small enough to step by hand: a camera, a render step, a game that moves the camera.
@@ -118,6 +120,7 @@ local function studio(options: Options): World
 	end
 	local workspace: any = {
 		CurrentCamera = camera,
+		Terrain = if options.cells then { CountCells = function(): number return options.cells :: number end } else nil,
 		GetDescendants = function(): { any } return parts end,
 		GetFullName = function(): string return "Workspace" end,
 		-- A model too, whose box has all the terrain there could be in it.
@@ -521,6 +524,19 @@ function Spec.WithoutATargetTheGroundIsNotWhatItFrames()
 	} do
 		local result = studio({ parts = parts }).Tool.Run({ angles = { "front" } })
 		assert(string.find(result.content[1].text, `of Workspace (size {size})`, 1, true), result.content[1].text)
+	end
+end
+
+function Spec.TerrainIsFramedWhenNothingLargerThanASpawnStandsOnIt()
+	local spawn = { "SpawnLocation", Vector3.new(0, 1, 0), Vector3.new(12, 1, 12) }
+	local house = { "House", Vector3.new(30, 10, 0), Vector3.new(20, 20, 20) }
+	for _, case: any in {
+		{ parts = { spawn }, cells = 9, size = "2044x252x2044" },
+		{ parts = { house }, cells = 9, size = "20x20x20, terrain left out" },
+		{ parts = { spawn }, cells = 0, size = "12x1x12" },
+	} do
+		local result = studio(case).Tool.Run({ angles = { "front" } })
+		assert(string.find(result.content[1].text, `of Workspace (size {case.size})`, 1, true), result.content[1].text)
 	end
 end
 
