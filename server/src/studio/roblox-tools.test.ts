@@ -31,6 +31,11 @@ const TOOLS = [
 	tool("jam"),
 	tool("die"),
 	tool("execute_luau", { code: { type: "string" }, ...models("Edit", "Client", "Server") }, ["code", "datamodel_type"]),
+	tool("upload_image"),
+	tool("store_image"),
+	tool("open_place"),
+	tool("close_place"),
+	tool("added_later"),
 	tool("open_cloud_invoke", { endpoint: { type: "string" } }, ["endpoint"]),
 ];
 
@@ -66,6 +71,9 @@ const ISLAND = { id: "id-island", name: "Island (placeId: 42)", placeId: 42 };
 const LOCAL = { id: "id-local", name: "arena.rbxl" };
 const islandWindow = { handle: "Island_1a2b", name: "Island", placeId: "42", prefix: "" };
 
+/** What only the server here has, for what a call can meet. */
+const MADE_UP = ["take_picture", "hang", "jam", "die"];
+
 const executor = new QuickJsExecutor();
 const started: RobloxTools[] = [];
 afterEach(async () => void (await Promise.all(started.splice(0).map((roblox) => roblox.stop()))));
@@ -81,9 +89,9 @@ interface Options {
 	launch?: () => Launch;
 }
 
-function setUp({ studios = [ISLAND, LOCAL], windows = [islandWindow], allowed = [], disabled = [], idleMs, listMs, command = process.execPath, launch }: Options = {}) {
+function setUp({ studios = [ISLAND, LOCAL], windows = [islandWindow], allowed = MADE_UP, disabled = [], idleMs, listMs, command = process.execPath, launch }: Options = {}) {
 	const server = () => ({ command, args: ["-e", SERVER, JSON.stringify([TOOLS, studios])] });
-	const roblox = new RobloxTools(launch ?? server, new Set(allowed), idleMs, listMs);
+	const roblox = new RobloxTools({ launch: launch ?? server, allowed: new Set(allowed), disabled: new Set(disabled), idleMs, listMs });
 	started.push(roblox);
 	const [first, ...others] = pluginTools as [Tool, ...Tool[]];
 	const inner = {
@@ -118,9 +126,10 @@ describe("Roblox's own tools", () => {
 		const { text } = await run('return tart.help("roblox")');
 		assert.match(text, /^save_place: What save_place does\.$/m);
 		assert.match(text, /own tools: execute_luau, list_roblox_studios$/m);
-		assert.match(text, /^Off until the user turns them on: open_cloud_invoke$/m);
+		assert.match(text, /^Off until the user names them in TART_ROBLOX_TOOLS: added_later, close_place, open_cloud_invoke, open_place, store_image, upload_image$/m);
 		assert.equal((await run("return tart.roblox()")).text, text);
 		assert.match((await run('return tart.help("roblox.insert_asset")')).text, /^tart\.roblox\.insert_asset\(\{assetId,datamodel_type\?:'Edit'\}\)\n/);
+		assert.match((await run('return tart.help("roblox.added_later")')).text, /Off until named in TART_ROBLOX_TOOLS/);
 	});
 
 	it("get the window's id and the DataModel by themselves", async () => {
@@ -177,10 +186,12 @@ describe("Roblox's own tools", () => {
 		assert.deepEqual(JSON.parse((await run("return (await tart.roblox.save_place()).data.seen")).text), ["list_roblox_studios"]);
 	});
 
-	it("stay off where they reach past the place, until the user names them", async () => {
-		const call = 'return tart.roblox.open_cloud_invoke({ endpoint: "/v2" })';
-		assert.match((await setUp().run(call)).text, /off until the user adds it to TART_ROBLOX_TOOLS/);
-		assert.equal((await setUp({ allowed: ["open_cloud_invoke"] }).run(call)).isError, false);
+	it("stay off until the user names them, where they aren't known to be harmless", async () => {
+		const { run } = setUp();
+		for (const name of ["open_cloud_invoke", "upload_image", "open_place", "added_later"]) {
+			assert.match((await run(`return tart.roblox.${name}({})`)).text, new RegExp(`${name} may .*off until the user adds it to TART_ROBLOX_TOOLS`));
+		}
+		assert.equal((await setUp({ allowed: ["added_later"] }).run("return tart.roblox.added_later()")).isError, false);
 	});
 
 	it("can all be turned off", async () => {
@@ -194,6 +205,18 @@ describe("Roblox's own tools", () => {
 		const { run } = setUp({ disabled: ["run_luau"] });
 		assert.match((await run('return tart.roblox.execute_luau({ code: "" })')).text, /turned off here.*execute_luau/);
 		assert.equal((await run("return tart.roblox.save_place()")).isError, false);
+
+		const same = { open: ["open_place"], close: ["close_place"], upload_image: ["upload_image", "store_image"] };
+		for (const [own, theirs] of Object.entries(same)) {
+			const { run } = setUp({ disabled: [own], allowed: Object.values(same).flat() });
+			const list = (await run("return tart.roblox()")).text;
+			for (const name of Object.values(same).flat()) {
+				const { text, isError } = await run(`return tart.roblox.${name}()`);
+				assert.equal(isError, theirs.includes(name), `${name} without ${own}: ${text}`);
+				assert.equal(list.includes(`${name}:`), !theirs.includes(name), list);
+			}
+			assert.doesNotMatch(list, /execute_luau/);
+		}
 	});
 
 	it("aren't what a search for Tart's own that begins with their name gets", async () => {

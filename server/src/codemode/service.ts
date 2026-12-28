@@ -16,7 +16,7 @@ import { setupTip } from "../init.js";
 import { luauFiles } from "../luau-files.js";
 import { limitOf, pluginTools } from "./plugin-tools.js";
 import { printReturn, renderReturn } from "./render.js";
-import { TART_HAS, type RobloxCall } from "../studio/roblox-tools.js";
+import type { RobloxCall } from "../studio/roblox-tools.js";
 import { OwnWindows } from "./own-windows.js";
 import { Tips, listsWindows, type Step } from "./tips.js";
 import { asReply } from "./wire.js";
@@ -348,8 +348,6 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 
 		/** Roblox's own server has other names for the windows, so it is told what this one is known by. */
 		const callRoblox = async (args: Record<string, unknown>, limits: CallLimits, place?: string): Promise<InvokeResult> => {
-			// They would give back what the user took away.
-			if (disabled.size > 0 && TART_HAS.has(String(args.tool))) throw new Error(`Some of Tart's own tools are turned off here, and with them Roblox's that do the same, such as ${args.tool}.`);
 			const { open, returning } = (await readLive()).windows;
 			const isGiven = (args.args as { studio_id?: unknown } | undefined)?.studio_id !== undefined;
 			if (args.tool === undefined || isGiven || (place === undefined && own.handles.length + open.length + returning.length === 0)) return callTool("roblox", "roblox", args, limits);

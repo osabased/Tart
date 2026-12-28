@@ -149,7 +149,7 @@ In a script, every tool is `await tart.<name>(args)`.
 
 | From Roblox's own server | |
 |---|---|
-| `tart.roblox.<tool>` | Calls a tool of the MCP server that comes with Studio, such as `save_place`, `search_asset`, `insert_asset`, `generate_mesh` or `video_capture`. `tart.help("roblox")` lists them. |
+| `tart.roblox.<tool>` | Calls a tool of the MCP server that comes with Studio, such as `save_place`, `search_asset`, `insert_asset` or `video_capture`. `tart.help("roblox")` lists them. |
 
 Good to know:
 
@@ -217,8 +217,8 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_MODE` | `code` | `code` gives the agent only `execute`. `hybrid` adds `run_luau`, `query` and `playtest` as tools of their own. `classic` lists every tool. |
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. |
-| `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. Hiding any also turns off the tools of Roblox's own server that do the same as Tart's, and `roblox` turns off all of that server's. |
-| `TART_ROBLOX_TOOLS` | none | Tools of Roblox's own server that reach past the open place, and stay off until you name them here: `open_cloud_invoke`, `request_permission_change`, `close_place`, `subagent`, `submit_feedback`. |
+| `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. Hiding any also turns off the tools of Roblox's own server that read, edit and play the place as Tart's do. Hiding `open`, `close` or `upload_image` turns off that server's for the same, also when `TART_ROBLOX_TOOLS` names them. `roblox` turns off all of that server's. |
+| `TART_ROBLOX_TOOLS` | none | More tools of Roblox's own server that agents may call, separated by commas. Without it they get those known to only read, or to act on the open place or your computer. The rest stay off, such as `generate_mesh`, `upload_image` and `open_cloud_invoke`, and so does whatever Roblox adds later. `tart.help("roblox")` lists them. |
 | `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for `upload_image`, where Studio can't upload by itself. It needs to read and write assets. |
 | `ROBLOX_GROUP_ID` | none | Uploads images to this group instead of your account. |
 

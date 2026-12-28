@@ -16,12 +16,17 @@ const IDLE_MS = 5 * 60_000;
 const MAX_LISTED_SUMMARY = 110;
 
 /** Tart does these itself, in fewer words. They work, but the list only names them. */
-export const TART_HAS: ReadonlySet<string> = new Set([
+const TART_HAS: ReadonlySet<string> = new Set([
 	"character_navigation", "execute_luau", "get_console_output", "get_studio_state", "inspect_instance", "list_roblox_studios", "multi_edit", "screen_capture",
 	"script_grep", "script_read", "script_search", "search_game_tree", "start_stop_play", "user_keyboard_input", "user_mouse_input",
 ]);
-/** These reach past the open place or widen what an agent may do, so each waits for the user to name it in TART_ROBLOX_TOOLS. */
-const NEEDS_THE_USER = ["close_place", "open_cloud_invoke", "request_permission_change", "subagent", "submit_feedback"];
+/** These only read, or act on the open place or this computer. Any other, one Roblox adds later too, waits for the user to name it in TART_ROBLOX_TOOLS. */
+const ALLOWED: ReadonlySet<string> = new Set([
+	"capture_plugin_gui", "get_best_practices", "get_permissions", "get_roblox_skill", "http_get", "insert_asset", "list_place", "list_plugin_actions",
+	"list_plugin_guis", "list_roblox_skills", "save_place", "search_asset", "video_capture", "wait_job_finished",
+]);
+/** What the user turned off when they turned off that tool of Tart's. */
+const SAME_AS: ReadonlyMap<string, string> = new Map([["open_place", "open"], ["close_place", "close"], ["upload_image", "upload_image"], ["store_image", "upload_image"]]);
 
 export interface Launch {
 	command: string;
@@ -69,16 +74,26 @@ function dataModelOf(tool: Tool): string | undefined {
 	return choices.includes("Edit") ? "Edit" : choices[0];
 }
 
-function listOf(tools: readonly Tool[], allowed: ReadonlySet<string>): string {
-	const isOff = (name: string) => NEEDS_THE_USER.includes(name) && !allowed.has(name);
+function listOf(tools: readonly Tool[], isOff: (name: string) => boolean): string {
 	const shown = tools.filter(({ name }) => !TART_HAS.has(name) && !isOff(name));
 	const off = tools.map(({ name }) => name).filter(isOff);
+	const better = tools.map(({ name }) => name).filter((name) => TART_HAS.has(name));
 	return [
 		'What Roblox\'s own server in Studio adds. Call one as tart.roblox.<tool>(args), and read its arguments with tart.help("roblox.<tool>").',
 		...shown.map(({ name, description }) => `${name}: ${summarize(description, MAX_LISTED_SUMMARY)}`).sort(),
-		`Better done with Tart's own tools: ${tools.map(({ name }) => name).filter((name) => TART_HAS.has(name)).sort().join(", ")}`,
-		...(off.length > 0 ? [`Off until the user turns them on: ${off.sort().join(", ")}`] : []),
+		...(better.length > 0 ? [`Better done with Tart's own tools: ${better.sort().join(", ")}`] : []),
+		...(off.length > 0 ? [`Off until the user names them in TART_ROBLOX_TOOLS: ${off.sort().join(", ")}`] : []),
 	].join("\n");
+}
+
+export interface RobloxOptions {
+	launch?: () => Launch;
+	/** Named by the user in TART_ROBLOX_TOOLS. */
+	allowed?: ReadonlySet<string>;
+	/** Tart's own that are turned off. */
+	disabled?: ReadonlySet<string>;
+	idleMs?: number;
+	listMs?: number;
 }
 
 /** What a window is called without the place id or the file extension that only one of the two sides shows. */
@@ -94,16 +109,22 @@ function isSame(studio: RobloxStudio, { name, placeId }: Pick<OpenWindow, "name"
  * video. It runs as a child of this chat's process from the first call that needs it until none has for a while.
  */
 export class RobloxTools {
+	private readonly launch: () => Launch;
+	private readonly allowed: ReadonlySet<string>;
+	private readonly disabled: ReadonlySet<string>;
+	private readonly idleMs: number;
+	private readonly listMs: number;
 	private running: Promise<Running> | undefined;
 	private calls = 0;
 	private idle: NodeJS.Timeout | undefined;
 
-	constructor(
-		private readonly launch: () => Launch = robloxServer,
-		private readonly allowed: ReadonlySet<string> = config.robloxTools,
-		private readonly idleMs = IDLE_MS,
-		private readonly listMs = START_MS,
-	) {}
+	constructor({ launch = robloxServer, allowed = config.robloxTools, disabled = config.disabledTools, idleMs = IDLE_MS, listMs = START_MS }: RobloxOptions = {}) {
+		this.launch = launch;
+		this.allowed = allowed;
+		this.disabled = disabled;
+		this.idleMs = idleMs;
+		this.listMs = listMs;
+	}
 
 	async call(asked: RobloxCall, onProgress?: (update: ProgressUpdate) => void, limits?: CallLimits): Promise<CallToolResult> {
 		clearTimeout(this.idle);
@@ -126,15 +147,19 @@ export class RobloxTools {
 	}
 
 	private async answer({ tool: name, args = {}, help, full, window }: RobloxCall, onProgress?: (update: ProgressUpdate) => void, signal?: AbortSignal): Promise<CallToolResult> {
-		if (name && NEEDS_THE_USER.includes(name) && !this.allowed.has(name)) {
-			return errorResult(`${name} reaches past the open place, so it is off until the user adds it to TART_ROBLOX_TOOLS in Tart's MCP settings. Ask them first.`);
-		}
 		const { client, tools } = await (signal ? untilAborted(this.started(), signal) : this.started());
-		if (help) return { content: [{ type: "text", text: searchCatalog(tools.map(asShown), help, full) }] };
-		if (!name) return { content: [{ type: "text", text: listOf(tools, this.allowed) }] };
+		const isOff = (each: string) => !TART_HAS.has(each) && !ALLOWED.has(each) && !this.allowed.has(each);
+		if (help || !name) {
+			const offered = tools.filter((each) => !this.isTurnedOff(each.name));
+			if (!help) return { content: [{ type: "text", text: listOf(offered, isOff) }] };
+			const shown = offered.map(asShown).map((each, at) => (isOff(offered[at]!.name) ? { ...each, description: `(Off until named in TART_ROBLOX_TOOLS) ${each.description ?? ""}` } : each));
+			return { content: [{ type: "text", text: searchCatalog(shown, help, full) }] };
+		}
 
 		const tool = tools.find((candidate) => candidate.name === name);
 		if (!tool) return errorResult(`Roblox's server has no ${name}. tart.help("roblox") lists what it has.`);
+		if (this.isTurnedOff(name)) return errorResult(`Some of Tart's own tools are turned off here, and with them Roblox's that do the same, such as ${name}.`);
+		if (isOff(name)) return errorResult(`${name} may do more than read or change the open place, so it is off until the user adds it to TART_ROBLOX_TOOLS in Tart's MCP settings. Ask them first.`);
 		if (typeof args !== "object" || args === null || Array.isArray(args)) return errorResult(`tart.roblox.${name} takes one options object. Use tart.${signatureOf(asShown(tool))}`);
 		const { studio_id: given, ...own } = args;
 		const problem = findArgumentProblem(asShown(tool), own);
@@ -152,6 +177,11 @@ export class RobloxTools {
 			const unsure = tool.annotations?.readOnlyHint ? "" : ". It may have run all the same, so look before you call it again";
 			throw new Error(`Roblox's server didn't answer ${name}: ${(err as Error).message}${unsure}`);
 		}
+	}
+
+	/** It would give back what the user took away, so naming it in TART_ROBLOX_TOOLS doesn't help. */
+	private isTurnedOff(name: string): boolean {
+		return (this.disabled.size > 0 && TART_HAS.has(name)) || this.disabled.has(SAME_AS.get(name) ?? "");
 	}
 
 	/** Asked anew each time, as a window gets another id whenever its place closes. */
