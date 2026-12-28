@@ -31,7 +31,7 @@ Tool.Definition = {
 	description = "Runs Luau and returns what it returned plus anything it printed. Return plain values, not JSON. "
 		.. "context: plugin is Studio's edit session, server and client are a running playtest, in the game's own VM, "
 		.. "so require returns the live module. On `tart`: Find(\"Part\") lists the place's Instances of a class, "
-		.. "Find(roots, classOrPredicate?) those under one or several; Rows(list, {\"Name\", \"path\", \"lines\", "
+		.. "Find(roots, classOrPredicate?) those under one or several; Tree(root?, depth?) all under one as text, with what was set on each; Rows(list, {\"Name\", \"path\", \"lines\", "
 		.. "label = function(instance)}); Count(list) by class; Grep(scriptOrSource, luaPattern); "
 		.. "Edit(scriptOrPath, {{old, new}}) changes a script for good, each `old` in it exactly once; "
 		.. "Undo() takes back an agent's last edit, a script's too; Tool(name, args) calls another Tart tool. "

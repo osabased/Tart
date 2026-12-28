@@ -70,7 +70,7 @@ const TIPS: readonly Tip[] = [
 	},
 	{
 		tool: "run_luau",
-		says: 'tart.Find("Part") in Luau lists the place only, where game:GetDescendants() also has Studio\'s own UI, plugins and styles.',
+		says: 'in Luau, `for _, it in Find() do` goes through the place only, and Find("Part") through its parts. game:GetDescendants() is mostly Studio\'s own UI, plugins and styles.',
 		fits: (steps) => steps.some((step) => step.tool === "run_luau" && LISTS_ALL.test(ran(step, "GetDescendants"))),
 	},
 	{

@@ -332,7 +332,7 @@ export function localService(registry: SessionRegistry, opened = new OpenedWindo
 }
 
 const CODE_MODE_INSTRUCTIONS =
-	"Tart reads, edits, playtests and captures the open Roblox Studio place, all through its one `execute` tool.";
+	"Tart reads, edits, playtests and captures the open Roblox Studio place through `execute`.";
 
 const HYBRID_MODE_INSTRUCTIONS =
 	"Tart reads, edits, playtests and captures the open Roblox Studio place. Use `query`, `run_luau` or `playtest` for a single step, and `execute` for anything longer.";

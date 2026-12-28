@@ -44,7 +44,7 @@ Spec["tart.Render sends what was drawn, with the pixels unless there are too man
 		if message.id then reply({ id = message.id, result = { ok = true, outcome = "wrote card.png" } }) end
 	end })
 	task.wait(0.5)
-	local modules: any = { Bridge = window.load("Bridge"), Drawn = {}, Host = { UserId = function(): number return 7 end }, Libs = {}, Path = {}, Pictures = {}, Play = {}, Runner = {}, Steps = {}, Query = {}, Reply = Reply }
+	local modules: any = { Bridge = window.load("Bridge"), Drawn = {}, Host = { UserId = function(): number return 7 end }, Libs = {}, Path = {}, Pictures = {}, Play = {}, Runner = {}, Steps = {}, Query = {}, Tree = {}, Reply = Reply }
 	for _, name in { "Scene", "ScriptEdit", "Bench", "Equiv", "Exploit", "Lint", "Load", "Profile", "Remotes", "Style", "Serialize", "GameVm" } do
 		modules[name] = {}
 	end

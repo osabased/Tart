@@ -29,6 +29,10 @@ return function(home: any)
 		return Host.Ask("Query", "Grep", target, pattern)
 	end
 
+	function Query.LinesOf(script: LuaSourceContainer): number
+		return Host.Ask("Query", "LinesOf", script)
+	end
+
 	function Env.Rows(instances: { Instance }, fields: { [any]: any }?): { any }
 		local column: any = if fields then table.find(fields :: any, "lines") else nil
 		if not column then return Query.Rows(instances, fields :: any) end

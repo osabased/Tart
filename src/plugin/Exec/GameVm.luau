@@ -56,7 +56,7 @@ local ANSWERS: { [string]: { string } } = {
 	Host = { "NewScript", "UserId" },
 	Pictures = { "Rest", "TakeFilm", "TakeShot" },
 	Prompts = { "Shown" },
-	Query = { "Grep", "Rows" },
+	Query = { "Grep", "LinesOf", "Rows" },
 	Sampler = { "Read", "Start", "Stop" },
 }
 

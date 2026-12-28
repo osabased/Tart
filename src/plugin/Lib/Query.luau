@@ -93,13 +93,17 @@ function Query.CountLines(source: string): number
 	return if endsWithNewline then newlineCount else newlineCount + 1
 end
 
+function Query.LinesOf(script: LuaSourceContainer): number
+	return Query.CountLines(Query.ReadSource(script))
+end
+
 local COMPUTED_FIELDS: { [string]: FieldReader } = {
 	path = function(instance: Instance): any
 		return instance:GetFullName()
 	end;
 	lines = function(instance: Instance): any
 		if not instance:IsA("LuaSourceContainer") then return nil end
-		return Query.CountLines(Query.ReadSource(instance :: LuaSourceContainer))
+		return Query.LinesOf(instance :: LuaSourceContainer)
 	end;
 }
 

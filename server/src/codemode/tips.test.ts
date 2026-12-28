@@ -54,7 +54,7 @@ describe("a tip names the built-in for", () => {
 
 	it("going over all of game, Studio's own instances included, and not over one service", () => {
 		const loop = (root: string) => runs(`local out = {} for _, d in ${root}:GetDescendants() do table.insert(out, d.Name) end return out`);
-		assert.match(tipFor(loop("game")) ?? "", /tart\.Find\("Part"\)/);
+		assert.match(tipFor(loop("game")) ?? "", /Find\(\)/);
 		assert.equal(tipFor(loop("workspace")), undefined);
 		assert.equal(tipFor(loop("game.ServerStorage")), undefined);
 	});

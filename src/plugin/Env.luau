@@ -18,6 +18,7 @@ local Play = require(script.Parent.Lib.Play)
 local Query = require(script.Parent.Lib.Query)
 local Scene = require(script.Parent.Lib.Scene)
 local ScriptEdit = require(script.Parent.Lib.ScriptEdit)
+local Tree = require(script.Parent.Lib.Tree)
 
 local state: { [string]: any } = {}
 
@@ -36,6 +37,7 @@ local Env: { [string]: any } = {
 	Game = require(script.Parent.Exec.GameVm),
 	Find = Query.Find,
 	Rows = Query.Rows,
+	Tree = Tree,
 	Count = Query.Count,
 	Grep = Query.Grep,
 	Resolve = Path.Resolve,
