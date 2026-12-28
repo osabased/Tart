@@ -1,7 +1,7 @@
 // Only the plugin's own tools may give the server a job. Whatever a snippet or the game returned is a value, however it looks.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { encodePng, Surface } from "../dist/image.js";
@@ -50,7 +50,10 @@ function picture(from, call, name, by = process.pid) {
 	const folder = join(box.home, "Roblox", "tmp-capture-storage");
 	mkdirSync(folder, { recursive: true });
 	const asked = Date.now();
-	writeFileSync(join(folder, `wob-${by}${String(taken++).padStart(6, "0")}`), encodePng(new Surface(8 + taken, 4)));
+	const path = join(folder, `wob-${by}${String(taken++).padStart(6, "0")}`);
+	writeFileSync(path, encodePng(new Surface(8 + taken, 4)));
+	// Windows dates a file by a coarser clock than Date.now(), up to 16 ms off.
+	utimesSync(path, asked / 1000, asked / 1000);
 	return from.request("post/process", { kind: "picture", asked, written: Date.now(), name }, call);
 }
 

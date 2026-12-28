@@ -322,6 +322,7 @@ end
 -- From the plugin's first moment, or what the person did before it would count as nobody's.
 function Steps.Listen()
 	Hands.Listen(mayHaveTyped)
+	Hands.Watch(top)
 end
 
 -- What somebody other than Tart did in the place, or nil if nothing of that was seen.

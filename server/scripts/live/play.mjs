@@ -9,6 +9,7 @@ const WANTED = {
 	stuck: /^failed: .*input\.WalkTo: stopped at .* from Stage\.Safe: Stage\.Room\.Door is in the way, with the prompt "Unlock" \(off\)/,
 	firstPerson: /^1 in/,
 	looked: /^true in/,
+	zoomedOut: /^Default in/,
 	screen: /^you \(.*\nprompts: hold E 0\.4s "Open, Chest" \(.*\n.*120 coins \| \[Buy\].*\n.*Old chest \(/,
 	changed: /\+\[Sold\]/,
 };

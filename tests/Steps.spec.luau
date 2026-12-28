@@ -501,6 +501,23 @@ Spec["what others did in the place is told from Tart's own work, even under Tart
 		assert(alike.Steps.OthersDid() == `the step "{name}" in its undo history`, name)
 	end
 
+	-- Studio's own is nobody's, and doesn't hide a person's under it.
+	local opened = fresh()
+	opened.person("AvatarSettings Initialization")
+	assert(opened.Steps.OthersDid() == nil, "Studio's own step is taken for a person's")
+	local hidden = fresh()
+	hidden.person("Move Door")
+	task.wait()
+	task.wait()
+	hidden.person("AvatarSettings Initialization")
+	expectContains(hidden.Steps.OthersDid(), "Move Door")
+	-- It comes soon after a place has opened. Later nobody watches what it would hide.
+	local late = fresh()
+	late.pass(61)
+	task.wait(0.05)
+	late.person("AvatarSettings Initialization")
+	expectContains(late.Steps.OthersDid(), "AvatarSettings")
+
 	local wrote = fresh()
 	wrote.pass(2)
 	wrote.run("return 1", function() wrote.typed("ServerScriptService.Shop") end)

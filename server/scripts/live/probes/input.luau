@@ -142,6 +142,11 @@ for each = 1, ARGS.rounds do
 		return box.Text == "hi", `the box says "{box.Text}"`
 	end)
 	box:ReleaseFocus()
+	box.Text, box.PlaceholderText = "", "Enter live code"
+	check("TypeByWords", function() input:Click("enter live code") input:Type("yes") end, function()
+		return box.Text == "yes", `the box clicked by its words says "{box.Text}"`
+	end)
+	box:ReleaseFocus()
 	pressed, touchesDown, touchesUp = 0, 0, 0
 	check("Touch", function() input:Touch(button) end, function()
 		return touchesDown == 1 and touchesUp == 1 and pressed == 1, `{touchesDown} down, {touchesUp} up, pressed {pressed} times`

@@ -195,6 +195,198 @@ Spec["it looks at a thing in third and first person, with a mouse of any speed"]
 	end
 end)
 
+Spec["it turns the view though another window took the mouse, and the camera can still let go of it"] = code(function()
+	for _, isFirstPerson in { true, false } do
+		local me = newPlayer({ isFirstPerson = isFirstPerson })
+		me.mouse.MouseBehavior = Enum.MouseBehavior.Default
+		task.wait(0.1)
+		me.loseLock()
+		local bell = me.part("Bell", Vector3.new(20, 8, 30), Vector3.new(1, 1, 1))
+		for _ = 1, 2 do
+			me.input.LookAt(bell)
+			local at = me.world.CurrentCamera:WorldToViewportPoint(bell.Position)
+			assert(at.Z > 0 and math.abs(at.X - 400) < 60, `at {at}`)
+			local expected = if isFirstPerson then Enum.MouseBehavior.LockCenter else Enum.MouseBehavior.Default
+			assert(next(me.bound) == nil and me.mouse.MouseBehavior == expected, `it left the mouse at {me.mouse.MouseBehavior}`)
+			me.yaw = 0
+		end
+		me.isZoomedOut = true
+		task.wait(0.1)
+		assert(me.mouse.MouseBehavior == Enum.MouseBehavior.Default, "the camera gave back what Tart had asked for")
+	end
+end)
+
+Spec["a turn cut short by the end of its call gives the lock back too"] = function()
+	local me = newPlayer({ isFirstPerson = true, fps = 11 })
+	me.loseLock()
+	local ok = Runner.Run(function()
+		me.input.Turn(function(): any return roblox.Vector2.new(1, 0) end)
+	end, { deadline = Deadline.In(0.5) })
+	assert(not ok and me.sent[1] == "turn", "it never turned")
+	assert(next(me.bound) == nil and me.mouse.MouseBehavior == Enum.MouseBehavior.LockCenter, "it kept the mouse")
+end
+
+Spec["a turn that is cancelled halfway leaves the mouse to the next"] = code(function()
+	local me = newPlayer({ isFirstPerson = true })
+	me.loseLock()
+	local turning = task.spawn(function()
+		me.input.Turn(function(): any return roblox.Vector2.new(1, 0) end)
+	end)
+	task.wait(0.2)
+	assert(next(me.bound) ~= nil and #me.sent > 0)
+	task.cancel(turning)
+	task.wait(0.1)
+	assert(next(me.bound) == nil and me.mouse.MouseBehavior == Enum.MouseBehavior.LockCenter, "it kept the mouse")
+	me.input.Turn(5, 0)
+end)
+
+Spec["what a cancelled gesture held is let go before the next one"] = code(function()
+	local me = newPlayer()
+	local turning = task.spawn(function()
+		me.input.Turn(function(): any return roblox.Vector2.new(1, 0) end)
+	end)
+	task.wait(0.2)
+	task.cancel(turning)
+	me.sent = {}
+	me.input.Click(100, 100, "right")
+	assert(table.concat(me.sent, "|") == "MouseButton2 up|MouseButton2 down|MouseButton2 up", table.concat(me.sent, "|"))
+	assert(me.mouse.MouseBehavior == Enum.MouseBehavior.Default)
+end)
+
+local function turning(): any return roblox.Vector2.new(1, 0) end
+
+Spec["a gesture cancelled while it lets go of what another held doesn't keep the mouse"] = code(function()
+	local me = newPlayer()
+	local first = task.spawn(me.input.Turn, turning)
+	task.wait(0.2)
+	task.cancel(first)
+	task.cancel(task.spawn(me.input.Move, 10, 10))
+	local isDone = false
+	task.spawn(function()
+		me.input.Click(100, 100, "right")
+		isDone = true
+	end)
+	task.wait(1)
+	assert(isDone, "the mouse was never given on")
+end)
+
+local function moves(count: number): () -> any
+	return function(): any
+		count -= 1
+		return if count >= 0 then turning() else nil
+	end
+end
+
+Spec["a turn cancelled as it let go of its button leaves the next one a frame"] = code(function()
+	local me = newPlayer({ fps = 10 })
+	local first = task.spawn(me.input.Turn, 1, 0)
+	while me.sent[#me.sent] ~= "MouseButton2 up" do task.wait() end
+	task.cancel(first)
+	me.input.Turn(moves(5))
+end)
+
+Spec["a call that ends as a turn let go of its button leaves the next one a frame"] = function()
+	local me = newPlayer({ fps = 10 })
+	code(function()
+		task.spawn(me.input.Turn, 1, 0)
+		while me.sent[#me.sent] ~= "MouseButton2 up" do task.wait() end
+	end)()
+	code(function() me.input.Turn(moves(5)) end)()
+end
+
+Spec["a turn that ends while its call lets go of the button leaves the next one a frame"] = function()
+	local me = newPlayer({ fps = 10 })
+	local isOver, isDone, problem = false, false, nil :: string?
+	task.spawn(code(function()
+		task.spawn(me.input.Turn, function(): any
+			while not isOver do task.wait() end
+			return nil
+		end)
+		task.wait(0.5)
+		isOver = true
+	end))
+	while not isOver do task.wait() end
+	task.spawn(code(function()
+		local ok, err = pcall(me.input.Turn, moves(5))
+		isDone, problem = true, if ok then nil else tostring(err)
+	end))
+	task.wait(3)
+	assert(isDone and not problem, problem or "it never ended")
+end
+
+Spec["no words click nothing"] = code(function()
+	local me = newPlayer()
+	says(why(me.input.Click, ""), "no words to find a button by")
+	says(why(me.input.Click, "   "), "no words to find a button by")
+end)
+
+Spec["a gesture that waited until its call had ended isn't made"] = function()
+	local me = newPlayer({ isFirstPerson = true })
+	local problem: string? = nil
+	code(function()
+		task.spawn(me.input.Turn, function(): any
+			task.wait(0.05)
+			return if #me.sent < 8 then roblox.Vector2.new(1, 0) else nil
+		end)
+		code(function()
+			task.spawn(function() problem = why(me.input.Move, 10, 10) end)
+		end)()
+		task.wait(1)
+	end)()
+	says(problem :: any, "the call this code is from has ended")
+end
+
+Spec["a menu that opens while Tart holds the mouse gets it"] = code(function()
+	local me = newPlayer({ isFirstPerson = true })
+	me.loseLock()
+	says(why(me.input.Turn, function(): any
+		me.isMenuOpen = #me.sent > 1
+		return roblox.Vector2.new(1, 0)
+	end), "the mouse was let go halfway")
+	assert(next(me.bound) == nil and me.mouse.MouseBehavior == Enum.MouseBehavior.Default, "it kept the mouse from the menu")
+end)
+
+local function leaveTurn(isKeyHeld: boolean)
+	local me = newPlayer({ isFirstPerson = true, fps = 30 })
+	me.loseLock()
+	local left: string? = nil
+	local function turning(): any return roblox.Vector2.new(1, 0) end
+	code(function()
+		if isKeyHeld then me.input.Hold("W") end
+		task.spawn(function()
+			left = why(me.input.Turn, turning)
+		end)
+		task.wait(0.3)
+	end)()
+	assert(next(me.bound) == nil, "the end of the call left the mouse locked")
+	code(function()
+		local moves = 0
+		me.input.Turn(function(): any
+			moves += 1
+			if moves > 3 then assert(next(me.bound) ~= nil and me.mouse.MouseBehavior ~= Enum.MouseBehavior.Default, "it lost its lock") end
+			return if moves < 20 then turning() else nil
+		end)
+	end)()
+	says(left :: any, "the call this code is from has ended")
+end
+
+Spec["a turn left behind by its call leaves the lock of the next one alone"] = function()
+	leaveTurn(false)
+end
+
+-- The end of the call then waits until the game has seen the key go up.
+Spec["a turn left behind doesn't take the lock again while its call lets go of a key"] = function()
+	leaveTurn(true)
+end
+
+Spec["a mouse that can't be locked again is said to be so"] = code(function()
+	local me = newPlayer({ isFirstPerson = true })
+	me.loseLock()
+	me.neverLocks = true
+	says(why(me.input.Turn, 10, 0), "input.Turn: the game locks the mouse, but another window came to the front", "cursor is not locked")
+	assert(next(me.bound) == nil)
+end)
+
 Spec["a camera the game holds is said to be so"] = code(function()
 	local me = newPlayer()
 	me.isCameraHeld = true
@@ -374,6 +566,46 @@ Spec["a click finds the button that says the words"] = code(function()
 	assert(not string.find(problem, "Lib/Play", 1, true), "it names a line of Tart's own")
 	me.gui("TextButton", "Three", me.hud, { 400, 0, 100, 40 }, { Text = "Buy" })
 	says(why(me.input.Click, "Buy"), '2 buttons say "Buy": PlayerGui.Hud.One, PlayerGui.Hud.Three')
+end)
+
+Spec["a TextBox is clicked by all of its words, before a button that only contains them"] = code(function()
+	local me = newPlayer()
+	local function clicks(words: string)
+		me.sent = {}
+		me.input.Click(words)
+		assert(me.sent[1] == "MouseButton1 down", words)
+	end
+	me.gui("TextBox", "Search", me.hud, { 10, 100, 200, 40 }, { Text = "", PlaceholderText = "Search items to buy", Active = true })
+	says(why(me.input.Click, "buy"), 'no button on screen says "buy". There are type here: Search items to buy')
+	for _, words in { "search items to buy", "type here: Search items to buy", "Search" } do
+		clicks(words)
+	end
+	me.gui("TextButton", "Go", me.hud, { 10, 0, 100, 40 }, { Text = "Search here" })
+	me.gui("TextButton", "All", me.hud, { 200, 0, 100, 40 }, { Text = "Search all" })
+	clicks("Search")
+	says(why(me.input.Click, "Sear"), '2 buttons say "Sear": PlayerGui.Hud.Go, PlayerGui.Hud.All')
+	me.gui("TextBox", "Code", me.hud, { 10, 200, 200, 40 }, { Text = "", PlaceholderText = "Code", Active = true })
+	me.gui("TextBox", "Other", me.hud, { 10, 300, 200, 40 }, { Text = "", PlaceholderText = "Code", Active = true })
+	says(why(me.input.Click, "Code"), '2 boxes say "Code": PlayerGui.Hud.Code, PlayerGui.Hud.Other')
+	me.gui("TextBox", "Notes", me.hud, { 10, 400, 200, 40 }, { Text = "Read me", TextEditable = false, Active = true })
+	says(why(me.input.Click, "Read me"), 'no button on screen says "Read me"')
+	me.gui("TextBox", "Spaced", me.hud, { 300, 400, 200, 40 }, { Text = "", PlaceholderText = "Your  name\nhere", Active = true })
+	clicks("your name here")
+end)
+
+Spec["a key may be named by its item, its digit or its letter"] = code(function()
+	local me = newPlayer()
+	for given, name in { [Enum.KeyCode.E] = "E", ["e"] = "E", ["1"] = "One", [2 :: any] = "Two", Space = "Space" } :: { [any]: string } do
+		me.sent = {}
+		me.input.Tap(given)
+		assert(table.concat(me.sent, "|") == `{name} down|{name} up`, table.concat(me.sent, "|"))
+	end
+	me.sent = {}
+	me.input.Hold("w")
+	me.input.Release(Enum.KeyCode.W)
+	assert(table.concat(me.sent, "|") == "W down|W up", table.concat(me.sent, "|"))
+	says(why(me.input.Tap, "enter"), 'no KeyCode is named "enter"')
+	says(why(me.input.Tap, Enum.NormalId.Right), "no KeyCode is named")
 end)
 
 Spec["a number alone is what a button says, and two are a place"] = code(function()

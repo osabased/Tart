@@ -150,7 +150,7 @@ export class OpenedWindows {
 
 	/** Before a playtest in a window: has it play its files as they are now, or gives what it won't have of them. Nothing for a window that isn't Tart's. */
 	async refresh(session: Session): Promise<FilesNow | undefined> {
-		if (process.platform !== "win32") return undefined;
+		if (process.platform !== "win32" || this.windows.read().length === 0) return undefined;
 		const id = await this.processOf(session);
 		const mine = this.windows.read().find((window) => window.id === id);
 		if (!mine) return undefined;

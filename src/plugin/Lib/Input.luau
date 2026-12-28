@@ -29,6 +29,10 @@ local ASLEEP_SECONDS = 0.1
 local LATE_SECONDS = 0.5
 -- The default camera locks the mouse two frames after the right button goes down.
 local LOCK_FRAMES = 5
+-- What holds the mouse for a turn after another window took it, and how long the engine may need to lock it again: 2 frames did.
+local ASK, RELOCK, RELOCK_FRAMES = "TartMouseAsk", "TartMouseLock", 6
+local ENDED = "the call this code is from has ended, and what it held was let go"
+local DIGITS = { ["0"] = "Zero", ["1"] = "One", ["2"] = "Two", ["3"] = "Three", ["4"] = "Four", ["5"] = "Five", ["6"] = "Six", ["7"] = "Seven", ["8"] = "Eight", ["9"] = "Nine" }
 
 type Key = { code: Enum.KeyCode, holders: { [Scope.Scope]: boolean } }
 -- `at` is where it was last, since letting go of a button over the top bar throws.
@@ -37,10 +41,13 @@ type Press = { by: Scope.Scope, at: Vector2 }
 local keys: { [string]: Key } = {}
 local buttons: { [string]: Press } = {}
 local fingers: { [number]: Press } = {}
--- Whose gesture has the mouse.
-local turn: { by: Scope.Scope }? = nil
+-- Whose gesture has the mouse, and the thread that will give it on: its own, or the one that lets go of what it held.
+type Gesture = { by: Scope.Scope, thread: thread, hasPressed: boolean? }
+local turn: Gesture? = nil
 local users: { [Scope.Scope]: boolean } = setmetatable({}, { __mode = "k" }) :: any
 local frozen = false
+-- The turn that locks the mouse in the game's place, the kind of lock the game asks for, and the kind this asks for.
+local relocked: { by: any, asked: Enum.MouseBehavior, other: Enum.MouseBehavior }? = nil
 local virtual: any = nil
 
 local function fail(what: string, why: any): never
@@ -85,6 +92,30 @@ local function seen()
 	frozen = not drawn
 end
 
+local function giveLockBack(by: any)
+	local lock = relocked
+	if not lock or lock.by ~= by then return end
+	RunService:UnbindFromRenderStep(ASK)
+	RunService:UnbindFromRenderStep(RELOCK)
+	relocked = nil
+	-- Anything else is what the game asked for since.
+	if UserInputService.MouseBehavior == lock.other then UserInputService.MouseBehavior = lock.asked end
+end
+
+-- The one way a gesture ends, whether it ends itself, its call does, or the next gesture finds it cancelled. Only the gesture
+-- that has the mouse presses its buttons. Whoever starts this may be cancelled in turn, and then the next one does it again.
+local function finish(gesture: Gesture, isSent: boolean?)
+	gesture.thread = coroutine.running()
+	giveLockBack(gesture)
+	for name, press in table.clone(buttons) do
+		local ok, problem = pcall(buttonUp, name, press)
+		if not ok then warn(`[Tart] {problem}`) end
+	end
+	-- Before the mouse goes on, or the next one would find the button still down.
+	if isSent or gesture.hasPressed then seen() end
+	if turn == gesture then turn = nil end
+end
+
 -- Runs as the code ends however it ended, since a key it left down would stay so for everything after it. All of it at once, and
 -- seen by the game before the call answers, so the next one doesn't find it still down.
 local function letGo(by: Scope.Scope)
@@ -97,14 +128,10 @@ local function letGo(by: Scope.Scope)
 	for name in table.clone(keys) do
 		try(keyUp, name, by)
 	end
-	for name, press in table.clone(buttons) do
-		if press.by == by then try(buttonUp, name, press) end
-	end
 	for id, press in table.clone(fingers) do
 		if press.by == by then try(fingerUp, id, press) end
 	end
-	if turn and turn.by == by then turn = nil end
-	if isSent then seen() end
+	if turn and turn.by == by then finish(turn, isSent) elseif isSent then seen() end
 end
 
 -- The code that this is called from.
@@ -115,7 +142,7 @@ local function user(what: string): Scope.Scope
 	local code = Scope.Code()
 	if not code then fail(what, "it's for code that a call runs, and none is running any") end
 	assert(code)
-	if code.ended then fail(what, "the call this code is from has ended, and what it held was let go") end
+	if code.ended then fail(what, ENDED) end
 	if not users[code] then
 		users[code] = true
 		Scope.Within(code, function()
@@ -134,16 +161,24 @@ local function pointed(what: string)
 	if frozen then fail(what, Drawn.FROZEN) end
 end
 
+-- Code may cancel a gesture halfway.
+local function isLeft(gesture: Gesture): boolean
+	return coroutine.status(gesture.thread) == "dead"
+end
+
 local function withMouse(what: string, gesture: (by: Scope.Scope) -> ())
 	local by = user(what)
 	while turn do
-		task.wait()
+		if isLeft(turn) then finish(turn) else task.wait() end
 	end
-	local mine = { by = by }
+	if by.ended then fail(what, ENDED) end
+	local mine: Gesture = { by = by, thread = coroutine.running() }
 	turn = mine
 	local ok, problem = pcall(gesture, by)
-	if turn == mine then turn = nil end
+	-- Or else the end of its call has begun to.
+	if mine.thread == coroutine.running() then finish(mine) end
 	if not ok then error(problem, 0) end
+	if frozen and not by.ended then pointed(what) end
 end
 
 -- A place in a call is x, y from the corner of the full screen, a Vector2, {x, y} or a GuiObject. Returns what comes after it too.
@@ -226,15 +261,71 @@ local function follow(what: string, paths: { { Vector2 } }, seconds: number, goT
 end
 
 local function press(what: string, name: string, by: Scope.Scope, at: Vector2): Press
+	-- Nothing would let it go again.
+	if by.ended then fail(what, ENDED) end
 	send(what, "SendMousePosition", at)
 	send(what, "SendMouseButton", at, BUTTONS[name], true)
 	local pressed = { by = by, at = at }
 	buttons[name] = pressed
+	if turn then turn.hasPressed = true end
 	seen()
 	return pressed
 end
 
+-- Another window that comes to the front, as when somebody works on beside the playtest, unlocks the mouse, and the engine
+-- doesn't lock it again though the game still asks for it. It does for the other kind of lock, for as long as that is asked,
+-- also behind that window. So this asks for it at the end of every frame, and shows the game its own again before the
+-- camera looks: the default one saves what it finds, to give that back when it needs no lock any more.
+local function relock(by: any)
+	if relocked then return end
+	local asked = UserInputService.MouseBehavior
+	local lock = { by = by, asked = asked, other = asked }
+	relocked = lock
+	RunService:BindToRenderStep(ASK, Enum.RenderPriority.First.Value, function()
+		if UserInputService.MouseBehavior == lock.other then UserInputService.MouseBehavior = lock.asked end
+	end)
+	RunService:BindToRenderStep(RELOCK, Enum.RenderPriority.Last.Value + 1, function()
+		lock.asked = UserInputService.MouseBehavior
+		-- A game that lets go of the mouse meanwhile, as for a menu, has the last word.
+		if lock.asked == Enum.MouseBehavior.Default or isLeft(by) then return giveLockBack(by) end
+		lock.other = if asked == Enum.MouseBehavior.LockCenter then Enum.MouseBehavior.LockCurrentPosition else Enum.MouseBehavior.LockCenter
+		UserInputService.MouseBehavior = lock.other
+	end)
+end
+
+-- A turn whose time is over says that, and not what it hadn't got to yet.
+local function turned()
+	pointed("Turn")
+	local deadline = Scope.Deadline()
+	if Deadline.Passed(deadline) then fail("Turn", `stopped {Deadline.Spent(deadline)}`) end
+end
+
+-- `by` is the turn that has the mouse. Code left behind when its call ended has it no longer.
+local function moveLocked(by: any, move: Vector2)
+	for frame = 0, RELOCK_FRAMES do
+		if turn ~= by or by.by.ended then fail("Turn", ENDED) end
+		local ok, problem = pcall(virtual.SendMouseDelta, virtual, move)
+		if ok then return end
+		if not string.find(tostring(problem), "not locked", 1, true) then fail("Turn", problem) end
+		if UserInputService.MouseBehavior == Enum.MouseBehavior.Default then
+			fail("Turn", "the mouse was let go halfway: the game did, or another window came to the front. Call it again")
+		end
+		if frame == RELOCK_FRAMES then
+			fail("Turn", `the game locks the mouse, but another window came to the front and Studio can't lock it again ({problem})`)
+		end
+		relock(by)
+		turned()
+	end
+end
+
 local methods = {}
+
+-- A key may come as its item of Enum.KeyCode, or as the letter or digit it types.
+local function keyName(key: any): string
+	if typeof(key) == "EnumItem" and key.EnumType == Enum.KeyCode then return key.Name end
+	local name = tostring(key)
+	return DIGITS[name] or if string.match(name, "^%l$") then string.upper(name) else name
+end
 
 local function hold(what: string, name: string): Scope.Scope
 	local by = user(what)
@@ -259,17 +350,17 @@ local function holdFor(what: string, name: string, seconds: number)
 end
 
 -- Without seconds until Release or the end of the code.
-function methods.Hold(name: string, seconds: number?)
-	local length = secondsOf("Hold", seconds)
+function methods.Hold(key: any, seconds: number?)
+	local name, length = keyName(key), secondsOf("Hold", seconds)
 	if length then holdFor("Hold", name, length) else hold("Hold", name) end
 end
 
-function methods.Release(name: string)
-	if keyUp(name, user("Release")) then seen() end
+function methods.Release(key: any)
+	if keyUp(keyName(key), user("Release")) then seen() end
 end
 
-function methods.Tap(name: string, seconds: number?)
-	holdFor("Tap", name, secondsOf("Tap", seconds) or TAP_SECONDS)
+function methods.Tap(key: any, seconds: number?)
+	holdFor("Tap", keyName(key), secondsOf("Tap", seconds) or TAP_SECONDS)
 end
 
 function methods.Move(...: any)
@@ -286,28 +377,25 @@ end
 -- `x` may be a function, asked for each next move until it has none.
 function methods.Turn(x: any, y: number?)
 	withMouse("Turn", function(by)
-		local dragged: Press? = nil
+		local mine = turn
 		if UserInputService.MouseBehavior == Enum.MouseBehavior.Default then
-			dragged = press("Turn", "right", by, Aim.Free())
+			press("Turn", "right", by, Aim.Free())
 			for _ = 1, LOCK_FRAMES do
+				-- With the display off no camera gets to lock the mouse.
+				if frozen then fail("Turn", Drawn.FROZEN) end
 				if UserInputService.MouseBehavior ~= Enum.MouseBehavior.Default then break end
-				seen()
+				turned()
 			end
 		end
-		local ok, problem = pcall(function()
-			if UserInputService.MouseBehavior == Enum.MouseBehavior.Default then
-				fail("Turn", "this view doesn't turn: the mouse isn't locked, and the right button doesn't lock it (a menu, or a camera of the game's own)")
-			end
-			local move: Vector2? = if type(x) == "function" then x() else Vector2.new(x, y or 0)
-			while move do
-				send("Turn", "SendMouseDelta", move)
-				seen()
-				move = if type(x) == "function" then x() else nil
-			end
-		end)
-		if dragged and buttonUp("right", dragged) then seen() end
-		if not ok then error(problem, 0) end
-		if frozen then pointed("Turn") end
+		if UserInputService.MouseBehavior == Enum.MouseBehavior.Default then
+			fail("Turn", "this view doesn't turn: the mouse isn't locked, and the right button doesn't lock it (a menu, or a camera of the game's own)")
+		end
+		local move: Vector2? = if type(x) == "function" then x() else Vector2.new(x, y or 0)
+		while move do
+			moveLocked(mine, move)
+			turned()
+			move = if type(x) == "function" then x() else nil
+		end
 	end)
 end
 
@@ -318,9 +406,8 @@ function methods.Click(...: any)
 		local name = values[after] or "left"
 		if not BUTTONS[name] then fail("Click", `no mouse button is named "{name}"`) end
 		nothingAfter("Click", values, after, "To hold a button, Drag from a place to the same place")
-		local pressed = press("Click", name, by, at)
+		press("Click", name, by, at)
 		task.wait(TAP_SECONDS)
-		if buttonUp(name, pressed) then pointed("Click") end
 	end)
 end
 
@@ -344,15 +431,12 @@ function methods.Drag(...: any)
 		nothingAfter("Drag", values, after, "More than two places go in one list: input.Drag({x, y, x, y, ...}, seconds)")
 
 		local pressed = press("Drag", "left", by, path[1])
-		local ok, problem = pcall(follow, "Drag", { path }, seconds, function(_: number, at: Vector2)
+		follow("Drag", { path }, seconds, function(_: number, at: Vector2)
 			-- Teardown lets go of a button whose event is still going.
 			if buttons.left ~= pressed then return end
 			send("Drag", "SendMousePosition", at)
 			pressed.at = at
 		end)
-		local wasDown = buttonUp("left", pressed)
-		if not ok then error(problem, 0) end
-		if wasDown then pointed("Drag") end
 	end)
 end
 
@@ -413,6 +497,8 @@ end
 function methods.Type(text: string)
 	user("Type")
 	if type(text) ~= "string" then fail("Type", `it wants the text to type, not {typeof(text)}`) end
+	-- Still sent, since a game may listen for text without a TextBox.
+	if not UserInputService:GetFocusedTextBox() then warn("[Tart] input.Type: no TextBox has the focus, so none gets this text. Click one first") end
 	send("Type", "SendTextInput", text)
 	seen()
 end

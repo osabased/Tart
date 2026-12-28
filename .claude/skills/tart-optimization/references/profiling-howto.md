@@ -221,21 +221,21 @@ of code after `toLine`. Several sections can nest or sit side by side. Rules:
 your sections, timed from breakpoint to breakpoint:
   ResolveHit.partScan: 600 runs, total 1602.11ms, avg 2.670ms, max 9.10ms, worst frame 28.00ms
   ResolveHit.applyDamage: 600 runs, total 96.40ms, avg 0.161ms, max 0.90ms, worst frame 2.10ms
-capture: 128 frames over 2140ms -- CPU frame mean 16.72ms, p95 24.10ms, max 41.30ms (frame 87 / abs 12345)
+capture: 128 frames over 2140ms -- CPU frame mean 16.72ms, p95 24.10ms, max 41.30ms (frame 87, which Studio's MicroProfiler calls 12345)
 Luau heap: 41.2 MB -> 47.9 MB (+6.7)
 
-your labels (inclusive):
-  ::Combat.ResolveHit        600 calls  total 1810.20ms  avg 3.02ms  max 9.80ms  worst frame 31.10ms (frame 87 / abs 12345)
+your labels, with what they call, in ms: total (runs, average, longest), most in one frame
+  ::Combat.ResolveHit: 1810.20 (600, 3.017, 9.80), 31.10 in frame 87
 
-top 15 scopes by self time, all CPU threads (inclusive in brackets):
-   1.  1790.30ms  ::Combat.ResolveHit     [Script]  (incl 1810.20ms)  n=600  max 9.80ms
-   2.   402.10ms  Physics/stepWorld       [Physics] (incl 640.00ms)   n=128  max 8.20ms
-   3.   210.55ms  $Script                 [Script]  (incl 2030.00ms)  n=1930 max 12.00ms
-   4.   180.00ms  Lua/GC                  [Lua]     ...
-   ...
+top 15 scopes by self time, all CPU threads, in ms: self (with what they call, runs, longest)
+  1790.30 (1810.20, 600, 9.80) ::Combat.ResolveHit [Script]
+  402.10 (640.00, 128, 8.20) Physics/stepWorld [Physics]
+  210.55 (2030.00, 1930, 12.00) $Script [Script]
+  180.00 (...) Lua/GC [Lua]
+  ...
 
-slowest frames and what filled them (self time):
-  frame 87 / abs 12345: 41.30ms -- ::Combat.ResolveHit 31.00ms, Physics/stepWorld 6.10ms, Lua/GC 3.20ms, ...
+slowest frames and what filled them, self time in ms
+  frame 87: 41.30 -- ::Combat.ResolveHit 31.00, Physics/stepWorld 6.10, Lua/GC 3.20, ...
 ```
 
 How to read it:
@@ -256,13 +256,13 @@ How to read it:
   which ones it was. Without LibMP in the place, that list and your sections are all you get.
 - **`Lua/GC` / `Luau/GC`** climbing with a rising heap delta means the function allocates tables, strings or
   instances per call. The fix is in the allocation, not in the GC.
-- **Frame ids**: `frame N` is the index in the capture, `abs M` is the engine's frame number. Use
-  both when you tell the user; abs is what the MicroProfiler UI shows.
+- **Frame ids**: `frame N` is the index in the capture. The longest frame also has the number that
+  Studio's MicroProfiler shows for it. Use both when you tell the user.
 - **Physics/Render/Network groups** in the top list that have nothing to do with your load are
   the baseline cost of the place. Don't chase them in a script pass; `profile_scripts {}` says
   whether they're too high and names the parts or remotes behind them.
-- `n=` is closed scope instances; scopes still open at a frame boundary count their time in that
-  frame but not in `n`.
+- `runs` counts closed scope instances; scopes still open at a frame boundary count their time in that
+  frame but not as a run.
 - `errored` in the load line means you profiled the error path. Fix `setup` and rerun.
 
 ### Digging deeper

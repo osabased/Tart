@@ -18,7 +18,7 @@ local Spec = {}
 local function newInput(): (any, { string }, any)
 	local sent: { string } = {}
 	local down: { [any]: boolean } = {}
-	local studio = { isDrawing = true, waits = 0, frame = 1 / 60, frames = {} :: { string }, unseen = {} :: { string } }
+	local studio = { isDrawing = true, waits = 0, frame = 1 / 60, frames = {} :: { string }, unseen = {} :: { string }, warnings = {} :: { string }, box = nil :: any }
 	local function send(what: string)
 		table.insert(studio.unseen, what)
 	end
@@ -27,7 +27,10 @@ local function newInput(): (any, { string }, any)
 			assert(key ~= "Escape", "Escape is bound to a core action")
 			send(`{key} {if isDown then "down" else "up"}`)
 		end,
-		SendMousePosition = function(_: any, at: any) send(`at {at.X}`) end,
+		SendMousePosition = function(_: any, at: any)
+			assert(at.X < 1000, "off the screen")
+			send(`at {at.X}`)
+		end,
 		SendMouseButton = function(_: any, at: any, button: string, isDown: boolean)
 			assert(at.Y >= 58, "over the top bar")
 			assert((down[button] == true) ~= isDown, `{button} is already so`)
@@ -45,7 +48,7 @@ local function newInput(): (any, { string }, any)
 		end,
 	}
 	local Input = loadPlugin("Lib/Input", {
-		modules = { Aim = {}, EitherWay = EitherWay },
+		modules = { Aim = { Free = function(): any return { X = 9, Y = 99 } end }, EitherWay = EitherWay },
 		drawn = {
 			FROZEN = "Studio isn't drawing",
 			Frames = function(_: number, seconds: number): boolean
@@ -61,6 +64,7 @@ local function newInput(): (any, { string }, any)
 			end,
 		},
 		globals = {
+			warn = function(said: string) table.insert(studio.warnings, said) end,
 			Vector2 = (Roblox :: any).Vector2,
 			Enum = setmetatable({}, {
 				__index = function()
@@ -75,6 +79,8 @@ local function newInput(): (any, { string }, any)
 				GetService = function()
 					return {
 						CreateVirtualInput = function() return virtual end,
+						GetFocusedTextBox = function(): any return studio.box end,
+						MouseBehavior = "Default",
 						IsRunning = function(): boolean return true end,
 						IsClient = function(): boolean return true end,
 					}
@@ -244,6 +250,25 @@ Spec["with the display off keys go on, pointing fails after one long wait, and w
 	assert(string.find(studio.frames[1] or "", "at 7,MouseButton1 down$"), "it still took the display for off, or left the button down")
 end)
 
+Spec["a view that doesn't turn is told apart from a display that is off"] = code(function()
+	local input, _, studio = newInput()
+	expectContains(why(input.Turn, 10, 0), "the right button doesn't lock it")
+	studio.isDrawing = false
+	expectContains(why(input.Turn, 10, 0), "input.Turn: Studio isn't drawing")
+	assert(studio.unseen[#studio.unseen] == "MouseButton2 up", "the button stayed down")
+end)
+
+Spec["text that no box gets is sent, with a warning"] = code(function()
+	local input, _, studio = newInput()
+	studio.box = {}
+	input.Type("hi")
+	assert(#studio.warnings == 0)
+	studio.box = nil
+	input.Type("hi")
+	assert(table.concat(studio.frames, "|") == "text|text" and #studio.warnings == 1)
+	expectContains(studio.warnings[1], "no TextBox has the focus")
+end)
+
 Spec["a run whose time is over during a wait isn't told the display is off"] = code(function()
 	local input, _, studio = newInput()
 	studio.isDrawing = false
@@ -266,8 +291,14 @@ Spec["the end of the code lets go of all at once, where the button was, and the 
 	for _, up in { "Q up", "MouseButton1 up", "1 End" } do
 		assert(select(2, string.gsub(all, up, "")) == 1, `{up}: {all}`)
 	end
-	assert(string.find(all, "1 End,+$") and #sent == 2, all)
+	assert(string.find(all, "1 End,MouseButton1 up,+$") and #sent == 2, all)
 end
+
+Spec["a drag that fails halfway has let go of its button, and the game has seen it"] = code(function()
+	local input, _, studio = newInput()
+	expectContains(why(input.Drag, 5, 100, 2000, 100), "off the screen")
+	assert(string.find(table.concat(studio.frames, ","), "MouseButton1 up") and #studio.unseen == 0, "the next gesture would find it down")
+end)
 
 Spec["code that runs at the same time shares one keyboard and one mouse"] = function()
 	local input, _, studio = newInput()

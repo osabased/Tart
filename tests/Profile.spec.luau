@@ -8,7 +8,7 @@ local function load(given: any?, studio: any?): any
 	local signal = { Connect = function(): any return { Disconnect = function() end } end, Wait = function() end }
 	local service: any = setmetatable(studio or {}, { __index = function(_: any, key: string): any return if key == "Heartbeat" then signal else {} end })
 	local modules: any = {}
-	for _, name in { "Bridge", "Failure", "GameVm", "Sampler", "Samples", "Snippet" } do
+	for _, name in { "Bridge", "CaptureLog", "Failure", "GameVm", "Sampler", "Samples", "Snippet" } do
 		modules[name] = {}
 	end
 	for name, module in given or {} do
@@ -66,7 +66,7 @@ Spec["a report names the labels, the heaviest scopes and what filled the slowest
 		heapStartMb = 10, heapEndMb = 12.5, labels = { row }, top = { row }, samples = {},
 		spikes = { { frameId = 2, absoluteId = 102, cpuMs = 21, top = { { name = "Physics", selfMs = 9 } } } },
 	})
-	for _, said in { "3 frames over 50ms", "max 21.00ms (frame 2 / abs 102)", "(+2.5)", "4 calls  total 8.00ms  avg 2.00ms", "top 1 scopes", "abs 102: 21.00ms -- Physics 9.00ms", "Buoys.sway 40%" } do
+	for _, said in { "3 frames over 50ms", "max 21.00ms (frame 2, which Studio's MicroProfiler calls 102)", "(+2.5)", "Shop::update: 8.00 (4, 2.000, 5.00), 6.00 in frame 2", "top 1 scopes", "3.00 (8.00, 4, 5.00) Shop::update [Script]", "frame 2: 21.00 -- Physics 9.00", "Buoys.sway 40%" } do
 		assert(string.find(text, said, 1, true), `no "{said}" in\n{text}`)
 	end
 end

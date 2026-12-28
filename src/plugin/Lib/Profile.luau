@@ -18,6 +18,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
 local Bridge = require(script.Parent.Parent.Bridge)
+local CaptureLog = require(script.Parent.CaptureLog)
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
 local Failure = require(script.Parent.Parent.Exec.Failure)
 local GameVm = require(script.Parent.Parent.Exec.GameVm)
@@ -377,40 +378,15 @@ local function read(session: any, buf: buffer, settings: AnalyzeOptions): (Repor
 		frameIncl[timerId] = (frameIncl[timerId] or 0) + ms
 	end
 
-	local iter = session:CreateLogIterator()
-	iter:Configure({ SkipGpuThreads = true, SkipEvents = true, EmitThreadFrameEnd = true })
-	local state = iter:GetState()
-	iter:RewindTo(frameMin, frameMax)
-
-	while iter:Step() do
-		if state:IsThreadFrameEnd() then
-			local frameId = state:FrameId()
-			local threadId = state:ThreadId()
-			local exitAt = state:Timestamp()
-			local depth = state:ThreadStackDepth()
-			for level = depth - 1, 0, -1 do
-				local element = iter:GetCurrentThreadStackElement(level)
-				if element then
-					local ms = (exitAt - element:EnterTimestampFrameLocal()) * tickToMs
-					account(frameId, threadId, level, element:EnterTimerId(), ms, false)
-				end
-			end
+	CaptureLog.Walk(session, buf, frameDescs, frameMin, frameMax, {
+		Scope = function(frameId, threadId, level, timerId, ticks, isClosed)
+			account(frameId, threadId, level, timerId, ticks * tickToMs, isClosed)
+		end,
+		ThreadEnd = function(threadId)
 			-- Whatever is still open starts the next frame with no children counted against it.
 			childAcc[threadId] = nil
-		elseif state:IsExit() and not state:ThreadStackWasOverflowed() then
-			local frameId = state:FrameId()
-			local depth = state:ThreadStackDepth()
-			local enterAt
-			if state:ThreadStackIsUnderflowed() then
-				enterAt = frameDescs[frameId].TickStartCpu
-			else
-				enterAt = iter:GetCurrentThreadStackElement(depth):EnterTimestampFrameLocal()
-			end
-			local ms = (state:Timestamp() - enterAt) * tickToMs
-			account(frameId, state:ThreadId(), depth, state:TimerId(), ms, true)
-		end
-	end
-	iter:Dispose()
+		end,
+	})
 
 	-- Worst single frame for every timer, by inclusive time -- that's the number that maps to a
 	-- hitch a player felt.
@@ -526,19 +502,15 @@ function Profile.Analyze(buf: buffer, options: AnalyzeOptions?): (Report?, strin
 	return report, problem
 end
 
-local function fmtMs(value: number): string
-	return string.format("%.2fms", value)
-end
-
 function Profile.Summarise(report: Report): string
 	local lines = {
 		string.format(
-			"capture: %d frames over %.0fms -- CPU frame mean %s, p95 %s, max %s (frame %d / abs %d)",
+			"capture: %d frames over %.0fms -- CPU frame mean %.2fms, p95 %.2fms, max %.2fms (frame %d, which Studio's MicroProfiler calls %d)",
 			report.frames,
 			report.spanMs,
-			fmtMs(report.frameMeanMs),
-			fmtMs(report.frameP95Ms),
-			fmtMs(report.frameMaxMs),
+			report.frameMeanMs,
+			report.frameP95Ms,
+			report.frameMaxMs,
 			report.frameMaxId,
 			report.frameMaxAbsoluteId
 		),
@@ -546,72 +518,34 @@ function Profile.Summarise(report: Report): string
 	if report.heapStartMb and report.heapEndMb then
 		table.insert(
 			lines,
-			string.format(
-				"Luau heap: %.1f MB -> %.1f MB (%+.1f)",
-				report.heapStartMb,
-				report.heapEndMb,
-				report.heapEndMb - report.heapStartMb
-			)
+			string.format("Luau heap: %.1f MB -> %.1f MB (%+.1f)", report.heapStartMb, report.heapEndMb, report.heapEndMb - report.heapStartMb)
 		)
 	end
 
+	-- Each list says once what its numbers are.
 	if #report.labels > 0 then
-		table.insert(lines, "")
-		table.insert(lines, "your labels (inclusive):")
+		table.insert(lines, "\nyour labels, with what they call, in ms: total (runs, average, longest), most in one frame")
 		for _, row in report.labels do
-			local avg = if row.count > 0 then row.inclusiveMs / row.count else 0
+			local average = if row.count > 0 then row.inclusiveMs / row.count else 0
 			table.insert(
 				lines,
-				string.format(
-					"  %-32s %5d calls  total %s  avg %s  max %s  worst frame %s (frame %d / abs %d)",
-					row.name,
-					row.count,
-					fmtMs(row.inclusiveMs),
-					fmtMs(avg),
-					fmtMs(row.maxMs),
-					fmtMs(row.worstFrameMs),
-					row.worstFrameId,
-					row.worstFrameAbsoluteId
-				)
+				string.format("  %s: %.2f (%d, %.3f, %.2f), %.2f in frame %d", row.name, row.inclusiveMs, row.count, average, row.maxMs, row.worstFrameMs, row.worstFrameId)
 			)
 		end
 	end
 
-	table.insert(lines, "")
-	table.insert(lines, `top {#report.top} scopes by self time, all CPU threads (inclusive in brackets):`)
-	for index, row in report.top do
-		table.insert(
-			lines,
-			string.format(
-				"  %2d. %9s  %-36s [%s]  (incl %s)  n=%d  max %s",
-				index,
-				fmtMs(row.selfMs),
-				row.name,
-				row.group,
-				fmtMs(row.inclusiveMs),
-				row.count,
-				fmtMs(row.maxMs)
-			)
-		)
+	table.insert(lines, `\ntop {#report.top} scopes by self time, all CPU threads, in ms: self (with what they call, runs, longest)`)
+	for _, row in report.top do
+		table.insert(lines, string.format("  %.2f (%.2f, %d, %.2f) %s [%s]", row.selfMs, row.inclusiveMs, row.count, row.maxMs, row.name, row.group))
 	end
 
-	table.insert(lines, "")
-	table.insert(lines, "slowest frames and what filled them (self time):")
+	table.insert(lines, "\nslowest frames and what filled them, self time in ms")
 	for _, frame in report.spikes do
 		local parts = {}
 		for _, entry in frame.top do
-			table.insert(parts, `{entry.name} {fmtMs(entry.selfMs)}`)
+			table.insert(parts, string.format("%s %.2f", entry.name, entry.selfMs))
 		end
-		table.insert(
-			lines,
-			string.format(
-				"  frame %d / abs %d: %s -- %s",
-				frame.frameId,
-				frame.absoluteId,
-				fmtMs(frame.cpuMs),
-				table.concat(parts, ", ")
-			)
-		)
+		table.insert(lines, string.format("  frame %d: %.2f -- %s", frame.frameId, frame.cpuMs, table.concat(parts, ", ")))
 	end
 
 	if report.samples then

@@ -13,7 +13,8 @@ const SAME_MOMENT_MS = 2;
 /** One that has just started trades in the sign-in, at most 5 s on in 91 logs, and ended before it saved the new one it could leave none. */
 const SIGNED_IN_MS = 8_000;
 const ENDED_WITHIN_MS = 15_000;
-const GONE_WITHIN_MS = 5_000;
+// Studio takes more than five seconds to end on a busy computer.
+const GONE_WITHIN_MS = 20_000;
 
 /** A process by what no other ever shares: its number goes to another once it is gone, its start doesn't. */
 export interface Started {
@@ -208,5 +209,6 @@ export function lockedBy(file: string): number | undefined {
 /** Studio takes whoever has the number in a lock next for another editor, so one that is ended mustn't leave its own. */
 export function removeLock(file: string): void {
 	const id = lockedBy(file);
-	if (id === undefined || !isAlive(id)) rmSync(`${file}.lock`, { force: true });
+	// Windows can hold on to it for a moment after its Studio is gone. It only tries again for what it takes for a folder.
+	if (id === undefined || !isAlive(id)) rmSync(`${file}.lock`, { force: true, recursive: true, maxRetries: 10, retryDelay: 50 });
 }

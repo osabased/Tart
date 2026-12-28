@@ -209,11 +209,21 @@ local function inWorld(): { Sign }
 	return signs
 end
 
--- The text on screen that a person would click for `words`: what a button says, or its name.
+-- What a person would click for `words`: the button that says just that or has that name, or else the TextBox, or else a
+-- button that says more. A box takes all of its words, so that one which only mentions a button isn't taken for it.
 function Screen.Button(words: string): Instance
+	if not string.find(words, "%S") then error("no words to find a button by", 0) end
 	local wanted = string.lower(words)
-	local exact: { any }, partly: { any }, all: { string } = {}, {}, {}
+	local exact: { any }, partly: { any }, boxes: { any }, all: { string } = {}, {}, {}, {}
 	for _, item in onScreen() do
+		if item.gui:IsA("TextBox") and isPressable(item.gui) and item.gui.TextEditable then
+			for _, said in { item.text, item.gui.ContentText, item.gui.PlaceholderText, item.gui.Name } do
+				if said == "" or string.lower(short(said, #said)) ~= string.lower(short(words, #words)) then continue end
+				table.insert(boxes, item.gui)
+				break
+			end
+			table.insert(all, item.text)
+		end
 		if not item.isButton then continue end
 		local said = string.lower(item.text)
 		if said == wanted or string.lower(item.gui.Name) == wanted then
@@ -223,7 +233,7 @@ function Screen.Button(words: string): Instance
 		end
 		table.insert(all, `[{item.text}]`)
 	end
-	local found = if #exact > 0 then exact else partly
+	local found = if #exact > 0 then exact elseif #boxes > 0 then boxes else partly
 	if #found == 1 then return found[1] end
 	if #found == 0 then
 		error(`no button on screen says "{words}". There {if #all == 0 then "is none" else `are {short(table.concat(all, " "), 400)}`}`, 0)
@@ -232,7 +242,7 @@ function Screen.Button(words: string): Instance
 	for index = 1, math.min(#found, 6) do
 		table.insert(paths, Aim.NameOf(found[index]))
 	end
-	return error(`{#found} buttons say "{words}": {table.concat(paths, ", ")}. Pass the one you mean`, 0)
+	return error(`{#found} {if found == boxes then "boxes" else "buttons"} say "{words}": {table.concat(paths, ", ")}. Pass the one you mean`, 0)
 end
 
 local function where(at: Vector3): string

@@ -13,8 +13,8 @@ $columns = ${columnsFor(count)}
 $width = ($bitmap.Width + ${GAP}) / $columns
 $height = $bitmap.Height / [Math]::Ceiling($count / $columns)
 for ($index = 0; $index -lt $count; $index++) {
-	$x = ($index % $columns + 0.5) * $width - ${GAP / 2}
-	$y = ([Math]::Floor($index / $columns) + 0.5) * $height + ${LABEL_HEIGHT / 2}
+	$x = ($index % $columns + 0.25) * $width
+	$y = ([Math]::Floor($index / $columns) + 0.25) * $height + ${LABEL_HEIGHT}
 	$c = $bitmap.GetPixel([int]$x, [int]$y)
 	[Console]::Write("$($c.R),$($c.G),$($c.B) ")
 }
@@ -46,7 +46,7 @@ export function savePicture(out, name, { text, images }) {
 	return path;
 }
 
-/** The colour in the middle of each picture on a timed sheet, or undefined where Windows PowerShell isn't available. */
+/** The colour a quarter in on each picture of a timed sheet, where one from a window of another shape has some too, or undefined where Windows PowerShell isn't available. */
 export async function sampleTiles(path, count) {
 	const said = await powershell(tilesOf(path, count)).catch(() => undefined);
 	return said?.trim().split(" ").map((color) => color.split(",").map(Number));

@@ -1,8 +1,9 @@
 -- On a client: builds a small stage in the sky, plays on it by tart.input, and returns what came of each step.
 local answers: { [string]: string } = {}
 local player: any = game:GetService("Players").LocalPlayer
-local root = player.Character:WaitForChild("HumanoidRootPart")
-local humanoid = player.Character:FindFirstChildOfClass("Humanoid")
+local character: any = player.Character or player.CharacterAdded:Wait()
+local root = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
 local home, speed, mode = root.CFrame, humanoid.WalkSpeed, player.CameraMode
 local ORIGIN = Vector3.new(0, 500, 0)
 
@@ -99,5 +100,12 @@ step("looked", function(): any
 	input.LookAt(chest)
 	local _, isOn = (workspace.CurrentCamera :: any):WorldToViewportPoint(chest.Position)
 	return isOn
+end)
+-- What the camera saved while Tart held the mouse is what it gives back now.
+player.CameraMode = Enum.CameraMode.Classic
+player.CameraMinZoomDistance = 12
+step("zoomedOut", function(): any
+	task.wait(1)
+	return game:GetService("UserInputService").MouseBehavior.Name
 end)
 return answers

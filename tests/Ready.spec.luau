@@ -11,12 +11,13 @@ type Side = { [string]: any }
 -- One side of a playtest. `frame` runs before each of its frames, and may add instances or take long.
 local function side(frame: ((world: Side, seconds: number) -> ())?): Side
 	local world: Side = { loaded = true, player = { Character = {} }, autoLoads = true, listening = 0 }
-	local function signal(name: string): any
+	local outside: { [string]: Side } = {}
+	local function signal(name: string, of: Side): any
 		return { Connect = function(_: any, listen: () -> ()): any
-			world[name] = listen
+			of[name] = listen
 			world.listening += 1
 			return { Disconnect = function()
-				world[name] = nil
+				of[name] = nil
 				world.listening -= 1
 			end }
 		end }
@@ -31,6 +32,13 @@ local function side(frame: ((world: Side, seconds: number) -> ())?): Side
 			if world.removing then world.removing() end
 		end
 	end
+	-- To a plugin's window, or to Roblox's own interface.
+	world.addOutside = function(name: string, count: number)
+		world.add(count)
+		for _ = 1, count do
+			if outside[name].adding then outside[name].adding() end
+		end
+	end
 	local began = os.clock()
 	task.spawn(function()
 		while not world.over do
@@ -40,11 +48,15 @@ local function side(frame: ((world: Side, seconds: number) -> ())?): Side
 		end
 	end)
 	world.Ready = loadPlugin("Playtest/Ready", { globals = { game = {
-		DescendantAdded = signal("adding"),
-		DescendantRemoving = signal("removing"),
+		DescendantAdded = signal("adding", world),
+		DescendantRemoving = signal("removing", world),
 		IsLoaded = function() return world.loaded end,
 		GetService = function(_: any, name: string): any
-			if name == "RunService" then return { Heartbeat = signal("beat") } end
+			if name == "RunService" then return { Heartbeat = signal("beat", world) } end
+			if name ~= "Players" then
+				outside[name] = {}
+				return { DescendantAdded = signal("adding", outside[name]), DescendantRemoving = signal("removing", outside[name]) }
+			end
 			return setmetatable({}, { __index = function(_: any, key: string): any
 				return if key == "LocalPlayer" then world.player else world.autoLoads
 			end })
@@ -79,6 +91,16 @@ Spec["a game that builds in batches is waited for until the last"] = function()
 	end)
 	local took = settle(world)
 	assert(took > 3 and took < 3.8, took)
+	world.over = true
+end
+
+Spec["what plugins and Roblox's own interface build is no part of the game"] = function()
+	local world = side(function(world)
+		world.addOutside("PluginGuiService", 40)
+		world.addOutside("CoreGui", 40)
+	end)
+	local took, _, why = settle(world)
+	assert(took < 0.6 and why == nil, took)
 	world.over = true
 end
 

@@ -5,7 +5,9 @@
 -- takes long frames, on one side and then the other, so the server asks both until neither has. Adding alone says
 -- nothing: bullets and effects come and go for as long as a game runs.
 
+local CoreGui = game:GetService("CoreGui")
 local Players = game:GetService("Players")
+local PluginGuiService = game:GetService("PluginGuiService")
 local RunService = game:GetService("RunService")
 
 local Scope = require(script.Parent.Parent.Exec.Scope)
@@ -32,12 +34,19 @@ local function begin(): Watch
 	local held, top, countedFrom, lastFrame = 0, 0, now, now
 	local peaks: { number } = table.create(PEAKS_KEPT, 0)
 	local slot, high = 1, 0
-	local adding = game.DescendantAdded:Connect(function()
-		held += 1
-	end)
-	local removing = game.DescendantRemoving:Connect(function()
-		held -= 1
-	end)
+	local connections: { RBXScriptConnection } = {}
+	local function count(root: Instance, each: number)
+		table.insert(connections, root.DescendantAdded:Connect(function()
+			held += each
+		end))
+		table.insert(connections, root.DescendantRemoving:Connect(function()
+			held -= each
+		end))
+	end
+	count(game, 1)
+	-- Taken off again: Roblox's own interface and the windows of plugins aren't the game's, and go on building after it.
+	count(CoreGui, -1)
+	count(PluginGuiService, -1)
 	local frames: RBXScriptConnection
 	frames = RunService.Heartbeat:Connect(function()
 		now = os.clock()
@@ -57,8 +66,9 @@ local function begin(): Watch
 			top, countedFrom = held, now
 		end
 		if now - made.askedAt > UNASKED_SECONDS then
-			adding:Disconnect()
-			removing:Disconnect()
+			for _, connection in connections do
+				connection:Disconnect()
+			end
 			frames:Disconnect()
 			if watch == made then watch = nil end
 		end

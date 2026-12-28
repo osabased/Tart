@@ -9,9 +9,14 @@
 
 local Hands = {}
 
+-- Studio adds this step by itself, once, some seconds after a place has opened. Measured in Studio 0.752.
+local STUDIOS = "AvatarSettings Initialization"
+-- One that comes later than this is taken for a person's like any other.
+local WATCH_SECONDS = 60
+
 local seen: string? = nil
 -- By name, as made in this session. A pattern would also take a person's "Move Tart 3: Door" for one of these.
-local ours: { [string]: boolean } = {}
+local ours: { [string]: boolean } = { [STUDIOS] = true }
 
 local function saw(what: string)
 	seen = seen or what
@@ -25,6 +30,24 @@ end
 -- `step` is the one on top of the undo history.
 function Hands.Look(step: string?)
 	if step and not ours[step] then saw(`the step "{step}" in its undo history`) end
+end
+
+-- Looks each frame until Studio has added its own, which would hide what the person did just before it. Only what they
+-- did in that very frame goes by unseen.
+function Hands.Watch(top: () -> string?)
+	task.spawn(function()
+		local untilThen = os.clock() + WATCH_SECONDS
+		while not seen do
+			local step = top()
+			Hands.Look(step)
+			if step == STUDIOS then break end
+			if os.clock() > untilThen then
+				ours[STUDIOS] = nil
+				break
+			end
+			task.wait()
+		end
+	end)
 end
 
 -- `mayBeOurs` says whether code that Tart runs may have changed a script's text just now.

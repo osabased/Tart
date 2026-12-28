@@ -301,6 +301,28 @@ return function(options: Options?): any
 
 	-- A game is handed its input once per drawn frame, and the default camera takes two to lock the mouse.
 	local frame = 0
+	local bound: { [string]: { priority: number, act: () -> () } } = {}
+	local function render(from: number, to: number)
+		for _, each in table.clone(bound) do
+			if each.priority >= from and each.priority < to then each.act() end
+		end
+	end
+	-- As the default camera's CameraUtils does it.
+	local saved: any, override: any = nil, nil
+	local function lock(kind: any)
+		if mouse.MouseBehavior ~= override then saved = mouse.MouseBehavior end
+		mouse.MouseBehavior, override = kind, kind
+	end
+	local function unlock()
+		if override and mouse.MouseBehavior == override then mouse.MouseBehavior = saved end
+		override = nil
+	end
+	local lostKind: any = nil
+	-- Another window came to the front: the engine gives that kind of lock no more, though it does the other.
+	function me.loseLock()
+		lostKind = if isFirstPerson then Enum.MouseBehavior.LockCenter else Enum.MouseBehavior.LockCurrentPosition
+		me.isLockLost = true
+	end
 	local function draw()
 		frame += 1
 		local due = pending
@@ -308,10 +330,19 @@ return function(options: Options?): any
 		for _, give in due do
 			give()
 		end
-		if rightFor and not me.isCameraHeld then
-			rightFor += 1
-			if rightFor >= 2 then mouse.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition end
+		render(-math.huge, Enum.RenderPriority.Camera.Value)
+		if rightFor then rightFor += 1 end
+		if me.isMenuOpen then
+			mouse.MouseBehavior = Enum.MouseBehavior.Default
+		elseif isFirstPerson and not me.isZoomedOut then
+			lock(Enum.MouseBehavior.LockCenter)
+		elseif rightFor and rightFor >= 2 and not me.isCameraHeld then
+			lock(Enum.MouseBehavior.LockCurrentPosition)
+		elseif not rightFor then
+			unlock()
 		end
+		render(Enum.RenderPriority.Camera.Value, math.huge)
+		if lostKind then me.isLockLost = me.neverLocks or mouse.MouseBehavior == lostKind end
 		place()
 		showPrompts()
 		hover()
@@ -339,7 +370,6 @@ return function(options: Options?): any
 			table.insert(pending, function()
 				if button == Enum.UserInputType.MouseButton2 then
 					rightFor = if isDown then 0 else nil
-					if not isDown then mouse.MouseBehavior = Enum.MouseBehavior.Default end
 				elseif isDown and hovered and hoveredFor >= 2 then
 					table.insert(me.clicked, hovered.Parent.Name)
 					hovered.MouseClick:Fire(player)
@@ -347,7 +377,7 @@ return function(options: Options?): any
 			end)
 		end,
 		SendMouseDelta = function(_: any, by: any)
-			assert(mouse.MouseBehavior ~= Enum.MouseBehavior.Default, "cursor is not locked")
+			assert(mouse.MouseBehavior ~= Enum.MouseBehavior.Default and not me.isLockLost, "cursor is not locked")
 			table.insert(me.sent, "turn")
 			table.insert(pending, function()
 				if me.isCameraHeld then return end
@@ -356,6 +386,7 @@ return function(options: Options?): any
 			end)
 		end,
 	}
+	me.mouse, me.bound = mouse, bound
 	function mouse.CreateVirtualInput(): any return virtual end
 
 	local fall = 0
@@ -454,7 +485,12 @@ return function(options: Options?): any
 		Players = { LocalPlayer = player },
 		UserInputService = mouse,
 		ProximityPromptService = service,
-		RunService = { IsRunning = function(): boolean return true end, IsClient = function(): boolean return true end },
+		RunService = {
+			IsRunning = function(): boolean return true end,
+			IsClient = function(): boolean return true end,
+			BindToRenderStep = function(_: any, name: string, priority: number, act: () -> ()) bound[name] = { priority = priority, act = act } end,
+			UnbindFromRenderStep = function(_: any, name: string) bound[name] = nil end,
+		},
 		GuiService = { MenuIsOpen = false, GetInsetArea = function(): any return screen end },
 		PathfindingService = { CreatePath = function(_: any, agent: any): any
 			local path: any = { Status = Enum.PathStatus.NoPath }

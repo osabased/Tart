@@ -160,6 +160,10 @@ local function boot(window: any, role: string, test: any?, extraTools: { any }, 
 	life.explained, life.debugger, life.process = explained, world.debugger, world.process
 	services.PluginConnectionService = links
 	services.CoreGui = Attributes({})
+	services.PluginGuiService = {}
+	for _, service in { services.CoreGui, services.PluginGuiService } do
+		service.DescendantAdded, service.DescendantRemoving = PluginLinks.signal(), PluginLinks.signal()
+	end
 	services.TestService = if test then test.marks else Attributes({})
 	local load: (path: string) -> any
 	load = DataModel.new({

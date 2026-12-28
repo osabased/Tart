@@ -191,7 +191,7 @@ Playing the game
 - input.WalkTo(part): walks there with the movement keys, round what is in the way. Takes a part, model, prompt, player, Vector3, or the words on a prompt; a second argument is how close, in studs. It moves in no other way, so where it gets stuck a player would, and the error says where and on what.
 - input.LookAt(part): turns the view with the mouse. input.Turn(x, y) turns it by so many pixels of the mouse.
 - input.Use(prompt): goes in range of a ProximityPrompt, faces it, holds its key as long as it takes, and returns once it triggered. input.Use("Open") finds the nearest prompt that says so. It takes a ClickDetector too, or a part or model that has one of either.
-- input.Click("Buy") clicks the button on screen that says so.
+- input.Click("Buy") clicks the button on screen that says so. For a TextBox, all of its words or its name: input.Click("Enter code") input.Type("hello")
 - Screen(): what the player sees now, as text. [Buy] can be clicked, "hold E 0.5s" is a prompt that is shown, + marks what is new or changed since the last Screen(), gone: what went. Screen(4000) allows more than 1500 characters. It can't read pictures, nor Roblox's own chat and leaderboard: use Shot() for how things look.
 - Act, then read, in one call: input.Use("Open") task.wait(0.5) return Screen()
 - A long way needs more than run_luau's 10 seconds: pass timeoutSeconds, up to 60.

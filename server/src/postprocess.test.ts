@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { randomFillSync } from "node:crypto";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -44,7 +44,10 @@ test("a sheet wider than the API takes comes back smaller, and says so", async (
 	const folder = join(process.env.LOCALAPPDATA!, "Roblox", "tmp-capture-storage");
 	mkdirSync(folder, { recursive: true });
 	const asked = Date.now();
-	writeFileSync(join(folder, "wob-7000001"), encodePng(new Surface(4000, 100)));
+	const path = join(folder, "wob-7000001");
+	writeFileSync(path, encodePng(new Surface(4000, 100)));
+	// Windows dates a file by a coarser clock than Date.now(), up to 16 ms off.
+	utimesSync(path, asked / 1000, asked / 1000);
 	await receivePicture({ name: "front", asked, written: Date.now() }, { call: "wide", process: async () => 7 });
 	const { content } = await settle("capture_view", { content: [], job: { maxSide: 8000 } }, "wide");
 	assert.match(JSON.stringify(content[0]), /4000x100.*shown here at 3000x75/);
