@@ -10,28 +10,24 @@ import { loadOrCreateToken } from "./auth.js";
 import { initProject, refreshProject } from "./init.js";
 import { Manifest } from "./manifest.js";
 import { SessionRegistry } from "./bridge/registry.js";
+import { restartOnNewBuild, waitForTurn } from "./bridge/handover.js";
 import { startBridge } from "./bridge/server.js";
 import { TartCloseCode } from "./protocol.js";
 import { localService, startMcp, type ToolService } from "./mcp.js";
 import { connectProxy, stopBridge } from "./proxy.js";
 import { isApplyingServerUpdate } from "./server-update.js";
 import { nextCallId } from "./bridge/calls.js";
-import { isAlive, sleep } from "./studio/processes.js";
 import { findServable } from "./studio/serving.js";
 
 const CONNECT_DELAY_MS = 100;
-const TURN_CHECK_MS = 50;
 const SPAWN_CONNECT_ATTEMPTS = 50;
 // A bridge that restarts itself is back within about a second, so give it that before starting another.
 const RETURN_CONNECT_ATTEMPTS = 15;
 const WMI_SPAWN_TIMEOUT_MS = 15_000;
-const BUILD_CHECK_MS = 5_000;
-/** For the next bridge to load, before the one that started it makes way. */
-const LOADS_WITHIN_MS = 3_000;
 
 /** Runs only the WebSocket bridge on ws://127.0.0.1:<port>, independent of any MCP client's stdio, once process `before` is gone. */
 async function runBridgeDaemon(before?: number): Promise<void> {
-	while (before && isAlive(before)) await sleep(TURN_CHECK_MS);
+	if (before) await waitForTurn(before);
 	loadOrCreateToken();
 	const manifest = new Manifest();
 	manifest.load();
@@ -51,7 +47,16 @@ async function runBridgeDaemon(before?: number): Promise<void> {
 
 	log(`bridge daemon pid ${process.pid} ready on ws://${config.host}:${config.port}`);
 
-	const endRestarts = restartOnNewBuild(registry, bridge);
+	const endRestarts = restartOnNewBuild({
+		build,
+		isInUse: () => registry.isBusy() || isApplyingServerUpdate(),
+		startNext: () => spawnBridgeDaemon(process.pid),
+		makeWay: () => {
+			bridge.once("close", () => process.exit(0));
+			bridge.close();
+			for (const client of bridge.clients) client.terminate();
+		},
+	});
 	registry.once("stop", (asker: WebSocket) => {
 		log("asked to stop");
 		const next = endRestarts();
@@ -73,37 +78,6 @@ async function endProcess(starting: Promise<number | undefined> | undefined): Pr
 	} catch {
 		// it has ended by itself
 	}
-}
-
-/**
- * Only the bridge decides when it restarts: it alone knows whether a playtest is running, and the
- * sessions sharing it can be from different builds. Starting the next takes seconds on Windows, more than the
- * sessions wait before they start one themselves, so this one answers until that is done. Returns how to end this, which
- * gives the process id of a next one that was started already.
- */
-function restartOnNewBuild(registry: SessionRegistry, bridge: WebSocketServer): () => Promise<number | undefined> | undefined {
-	let next: Promise<number | undefined> | undefined;
-	let isOver = false;
-	const isInUse = () => registry.isBusy() || isApplyingServerUpdate();
-	const timer = setInterval(async () => {
-		if (!build.isReplaced() || isInUse()) return;
-
-		clearInterval(timer);
-		log("dist/ holds a different build — restarting the bridge");
-		next = spawnBridgeDaemon(process.pid);
-		await next;
-		await sleep(LOADS_WITHIN_MS);
-		while (isInUse()) await sleep(TURN_CHECK_MS);
-		if (isOver) return;
-		bridge.once("close", () => process.exit(0));
-		bridge.close();
-		for (const client of bridge.clients) client.terminate();
-	}, BUILD_CHECK_MS);
-	return () => {
-		isOver = true;
-		clearInterval(timer);
-		return next;
-	};
 }
 
 // `detached` alone isn't enough on Windows: MCP hosts end a conversation by killing its whole process
