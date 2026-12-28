@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { RequestLimits } from "../limits.js";
@@ -274,6 +277,37 @@ describe("the sandbox's thread", () => {
 		assert.equal(executor.ready, 1);
 		while (executor.ready > 0) await new Promise((resolve) => setTimeout(resolve, 1));
 		assert.equal((await run(2)).value, 2);
+	});
+
+	it("runs scripts after a rebuild for as long as its own code is the same, and never on other code", async () => {
+		const dist = dirname(dirname(fileURLToPath(import.meta.url)));
+		// Beside the real one, where it finds the same packages.
+		const copy = mkdtempSync(`${dist}-`);
+		const file = (name: string) => join(copy, "codemode", name);
+		try {
+			cpSync(dist, copy, { recursive: true });
+			const { QuickJsExecutor: Copied } = (await import(pathToFileURL(file("executor.js")).href)) as { QuickJsExecutor: typeof QuickJsExecutor };
+			const start = (executor: QuickJsExecutor) => executor.execute("return 1;", { deadline: new Deadline(20_000), invoke: async () => ({ value: null }) });
+			const early = new Copied({}, 0);
+
+			appendFileSync(file("service.js"), "// new");
+			cpSync(join(dist, "codemode"), join(copy, "codemode"), { recursive: true });
+			assert.equal((await start(early)).value, 1);
+
+			const during = start(new Copied());
+			// A file that only another one of the worker's loads.
+			appendFileSync(file("wire.js"), "// new");
+			const outdated = /^Tart was updated after this session started.*Nothing was run/;
+			assert.match((await during).error!, outdated, "written while the thread started");
+			assert.match((await start(new Copied())).error!, outdated);
+			writeFileSync(file("sandbox-worker.js"), 'import "./gone.js";');
+			assert.match((await start(new Copied())).error!, outdated);
+
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.equal((await start(early)).value, 1, "its thread is from before");
+		} finally {
+			rmSync(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+		}
 	});
 });
 

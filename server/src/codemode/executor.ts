@@ -1,4 +1,5 @@
 import { Worker } from "node:worker_threads";
+import { fitsOnDisk } from "../build-stamp.js";
 import { untilAborted, type CallLimits } from "../limits.js";
 import type { Deadline } from "./deadline.js";
 import { pluginTools } from "./plugin-tools.js";
@@ -63,6 +64,8 @@ const WATCH_MS = 100;
 const MAX_IDLE = 2;
 /** How long they are kept for the next script. One takes about 0.3 s to start, and 40 MB for as long as it is there. */
 const KEEP_MS = 10 * 60_000;
+const workerFits = fitsOnDisk("codemode/sandbox-worker.js");
+const OUTDATED = "Tart was updated after this session started, and this session can't run scripts with the new version. Nothing was run. If it says so again, a new session is needed: tell the user";
 
 /** One line on what a stopped script may have left half done, or nothing if it changed nothing. */
 function leftBehind(calls: ReadonlyMap<string, number>): string {
@@ -74,16 +77,26 @@ function leftBehind(calls: ReadonlyMap<string, number>): string {
 /** A thread that runs one script at a time. A script can take it down, and only it. */
 class SandboxThread {
 	private readonly worker = new Worker(new URL("./sandbox-worker.js", import.meta.url));
-	private onMessage: (message: FromSandbox) => void = () => {};
+	private onMessage: (message: Exclude<FromSandbox, { loaded: true }>) => void = () => {};
 	private onDeath: (why: string) => void = () => {};
 	private died: string | undefined;
+	private hasLoaded = false;
+	private onLoaded!: () => void;
+	private readonly loaded = new Promise<void>((resolve) => (this.onLoaded = resolve));
 
 	constructor(private readonly patience: typeof PATIENCE) {
-		this.worker.on("message", (message: FromSandbox) => this.onMessage(message));
+		this.worker.on("message", (message: FromSandbox) => {
+			if (!("loaded" in message)) return this.onMessage(message);
+			// Looked at again, as a build may have been written while it read its files.
+			if (!workerFits()) return this.stop("outdated");
+			this.hasLoaded = true;
+			this.onLoaded();
+		});
 		this.worker.on("error", (err) => this.stop(err.message));
 		this.worker.on("exit", () => this.stop("its thread ended"));
 		// Last, because listening keeps the process alive too, and waiting for a script is no reason to.
 		this.worker.unref();
+		if (!workerFits()) this.stop("outdated");
 	}
 
 	get alive(): boolean {
@@ -92,9 +105,9 @@ class SandboxThread {
 
 	stop(why: string): void {
 		if (!this.alive) return;
-		this.died = why;
+		this.died = this.hasLoaded || workerFits() ? `The sandbox died: ${why}` : OUTDATED;
 		void this.worker.terminate();
-		this.onDeath(why);
+		this.onDeath(this.died);
 	}
 
 	async run(code: string, { deadline, invoke, luau, lent, onLent, limit = Number.POSITIVE_INFINITY, tools = PLUGIN_TOOLS }: ExecutionOptions): Promise<ExecutionResult> {
@@ -146,7 +159,7 @@ class SandboxThread {
 				running.add(work);
 				void work.then(() => running.delete(work));
 			};
-			this.onDeath = (why) => resolve({ error: `The sandbox died: ${why}`, cut: true, images: [] });
+			this.onDeath = (why) => resolve({ error: why, cut: true, images: [] });
 			if (!this.alive) this.onDeath(this.died!);
 		});
 
@@ -157,7 +170,7 @@ class SandboxThread {
 			if (limits.signal.aborted) return { value: undefined, images: [], logs, error: deadline.reason };
 			limits.signal.addEventListener("abort", end, { once: true });
 			cleanup.signal.addEventListener("abort", giveUp, { once: true });
-			this.post({ run: { code, luau, lent, limit, tools: tools.join(), state: state.buffer } });
+			void this.loaded.then(() => this.post({ run: { code, luau, lent, limit, tools: tools.join(), state: state.buffer } }));
 			const { error, cut, returned, images } = await finished;
 			const reason = deadline.reason;
 			if (running.size > 0) {
@@ -217,6 +230,8 @@ export class QuickJsExecutor implements CodeExecutor {
 		if (this.ready === 0) this.idle.push(new SandboxThread(this.patience));
 		clearTimeout(this.letsGo);
 		this.letsGo = setTimeout(() => {
+			// After an update no other could be started, and this session would be cut off.
+			if (!workerFits()) return;
 			for (const thread of this.idle.splice(0)) thread.stop("not needed");
 		}, this.keepMs).unref();
 	}
