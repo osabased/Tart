@@ -174,26 +174,71 @@ local function anyOf(each: { Finder }): Finder
 	end
 end
 
+local function setAt(pattern: string, start: number): string
+	local at: number = start + (if string.sub(pattern, start + 1, start + 1) == "^" then 2 else 1)
+	-- A ] that comes first is one of the set.
+	repeat
+		at += if string.sub(pattern, at, at) == "%" then 2 else 1
+	until at > #pattern or string.sub(pattern, at, at) == "]"
+	return string.sub(pattern, start, at)
+end
+
+-- Whether it has a .* .+ or .-, and whether something else in it takes a newline.
+local function readPattern(pattern: string): (boolean, boolean)
+	local isWild: boolean, takesNewline: boolean = false, false
+	local at: number = 1
+	while at <= #pattern do
+		local isFrontier: boolean = string.sub(pattern, at, at + 1) == "%f"
+		if isFrontier then at += 2 end
+		local item: string = if string.sub(pattern, at, at) == "["
+			then setAt(pattern, at)
+			else string.match(pattern, "^%%b..", at) or string.match(pattern, "^%%.", at) or string.sub(pattern, at, at)
+		at += #item
+		if item == "." then
+			isWild = isWild or string.find(pattern, "^[%*%+%-]", at) ~= nil
+		elseif #item > 1 and not isFrontier then
+			local ok, found = pcall(string.find, "\n", `^{item}`)
+			takesNewline = takesNewline or #item == 4 and string.sub(item, 1, 2) == "%b" or ok and found ~= nil
+		end
+	end
+	return isWild, takesNewline
+end
+
+type Way = { find: Finder, note: string?, isByLine: boolean?, takesNewline: boolean? }
+
 -- The ways to take a query, from the most exact. The first that finds something is the one meant.
-local function readings(query: string): { { find: Finder, note: string? } }
-	local ways: { { find: Finder, note: string? } } = {}
+local function readings(query: string): { Way }
+	local ways: { Way } = {}
+	local hasNewline: boolean = string.find(query, "\n", 1, true) ~= nil
+	local function add(find: Finder, patterns: { string }, note: string?)
+		local way: Way = { find = find, note = note }
+		for _, pattern in patterns do
+			local isWild, takesNewline = readPattern(pattern)
+			-- To .* and its like a newline is a character like any other, so they'd match across the whole script, and for seconds.
+			way.isByLine = way.isByLine or isWild and not hasNewline
+			way.takesNewline = way.takesNewline or takesNewline
+		end
+		table.insert(ways, way)
+	end
 	local exact = patternFinder(query)
-	if exact then table.insert(ways, { find = exact }) end
+	if exact then add(exact, { query }) end
 	local lower: Finder = plainFinder(string.lower(query))
 	if string.find(query, "|", 1, true) then
-		local each: { Finder }, lowered: { Finder } = {}, {}
+		local each: { Finder }, lowered: { Finder }, patterns: { string } = {}, {}, {}
 		for _, part in string.split(query, "|") do
 			if part == "" then continue end
-			table.insert(each, patternFinder(part) or plainFinder(part))
+			local find = patternFinder(part)
+			if find then table.insert(patterns, part) end
+			table.insert(each, find or plainFinder(part))
 			table.insert(lowered, plainFinder(string.lower(part)))
 		end
-		table.insert(ways, { note = "either side of |", find = anyOf(each) })
+		add(anyOf(each), patterns, "either side of |")
 		lower = anyOf(lowered)
 	end
-	table.insert(ways, { find = plainFinder(query), note = "as plain text" })
-	table.insert(ways, { note = "as plain text in any case", find = function(text: string): number?
+	add(plainFinder(query), {}, "as plain text")
+	add(function(text: string): number?
 		return lower(string.lower(text))
-	end })
+	end, {}, "as plain text in any case")
 	return ways
 end
 
@@ -417,14 +462,14 @@ function Tool.Run(arguments: Arguments): Result
 	end
 
 	local isAnchored: boolean = string.sub(query, 1, 1) == "^" or string.sub(query, -1) == "$" or string.find(query, "%f", 1, true) ~= nil
-	-- To these a newline is a character like any other, so they'd match across the whole script, and for seconds.
-	local isByLine: boolean = string.find(query, "%.[%*%+%-]") ~= nil and not string.find(query, "\n", 1, true)
+	local isCutShort: boolean = false
 	local matching: { Read } = {}
 	local linesOf: { [Read]: { [number]: number } } = {}
 	for _, way in readings(query) do
+		isCutShort = isCutShort or (way.isByLine and way.takesNewline) == true
 		for _, read in reads do
 			Scope.Breathe()
-			local found = linesWith(way.find, read, isAnchored, isByLine)
+			local found = linesWith(way.find, read, isAnchored, way.isByLine == true)
 			for number in found do
 				if not isAsked(read, number) then found[number] = nil end
 			end
@@ -441,6 +486,7 @@ function Tool.Run(arguments: Arguments): Result
 		local parts: { [Instance]: { Range } } = {}
 		local chosen = if isScoped then nil else chooseNamed(scripts, { query }, parts)
 		table.insert(out, `no script under {if root == game then "the place" else root:GetFullName()} matched{if chosen then ", but this is called that:" else ""}`)
+		if isCutShort then table.insert(out, "-- .* .+ .- stayed within one line; put a newline in the query to match across lines") end
 		local called: { Read } = {}
 		local isPart: boolean = false
 		for _, read in reads do

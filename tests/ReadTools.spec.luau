@@ -390,9 +390,15 @@ Spec["search_scripts keeps .* and its like within one line, unless the query hol
 		expect(search(query), "no script under the place matched")
 	end
 	local first = "1: local RemoteEvent = script.Parent"
-	for query, line in { ["Other.*Server"] = "302: Other:FireServer()", [".+Parent"] = first, ["Parent\nprint.*FireServer"] = first, ["Parent%s+print"] = first } do
+	for query, line in { ["Other.*Server"] = "302: Other:FireServer()", [".+Parent"] = first, ["Parent\nprint.*FireServer"] = first, ["Parent%s+print"] = first,
+		["script%.*Parent%s+print"] = first, ["Par[%w_.-]+%s+print"] = first, ["Par[]%].-ent]+%s+print"] = first, ["%f[s.-]script%.Parent%s+print"] = first } do
 		expect(string.match(search(query), "[^\n]*$") :: string, line)
 	end
+	local missed = "no script under the place matched\n-- .* .+ .- stayed within one line; put a newline in the query to match across lines"
+	for query, expected in { ["local.-Parent%s+print"] = missed, ["local.-Parent[^%w]print"] = missed, ["Nothing|local.-Parent%Wprint"] = missed, ["local.-Parent%f[%s]print"] = "no script under the place matched" } do
+		expect(search(query), expected)
+	end
+	expect(string.match(search("local.-Parent\n%s*print"), "[^\n]*$") :: string, first)
 end
 
 Spec["search_scripts takes a query that no script has for the name of one"] = function()
