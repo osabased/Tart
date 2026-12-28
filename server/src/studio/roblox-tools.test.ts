@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, it } from "node:test";
@@ -64,7 +64,7 @@ process.stdin.on("data", (data) => {
 		if (id !== undefined && !isJammed && params?.name !== "hang") send({ id, result: answers[method](params) });
 	}
 });
-process.stdin.on("end", () => process.exit(0));
+process.stdin.on("end", () => (isJammed ? setInterval(() => {}, 1000) : process.exit(0)));
 `;
 
 const ISLAND = { id: "id-island", name: "Island (placeId: 42)", placeId: 42 };
@@ -88,13 +88,14 @@ interface Options {
 	disabled?: string[];
 	idleMs?: number;
 	listMs?: number;
+	leaveMs?: number;
 	command?: string;
 	launch?: () => Launch;
 }
 
-function setUp({ studios = [ISLAND, LOCAL], windows = [islandWindow], allowed = MADE_UP, disabled = [], idleMs, listMs, command = process.execPath, launch }: Options = {}) {
+function setUp({ studios = [ISLAND, LOCAL], windows = [islandWindow], allowed = MADE_UP, disabled = [], idleMs, listMs, leaveMs, command = process.execPath, launch }: Options = {}) {
 	const server = () => ({ command, args: ["-e", SERVER, JSON.stringify([TOOLS, studios])] });
-	const roblox = new RobloxTools({ launch: launch ?? server, allowed: new Set(allowed), disabled: new Set(disabled), idleMs, listMs });
+	const roblox = new RobloxTools({ launch: launch ?? server, allowed: new Set(allowed), disabled: new Set(disabled), idleMs, listMs, leaveMs });
 	started.push(roblox);
 	const [first, ...others] = pluginTools as [Tool, ...Tool[]];
 	const inner = {
@@ -112,7 +113,7 @@ function setUp({ studios = [ISLAND, LOCAL], windows = [islandWindow], allowed = 
 		const { content, isError } = await service.call("execute", { code }, undefined, limits);
 		return { text: textOf(content), isError: isError === true, images: content.filter(({ type }) => type === "image").length };
 	};
-	return { run, listed: async () => (await service.list())[0]!.description! };
+	return { run, roblox, listed: async () => (await service.list())[0]!.description! };
 }
 
 const isRunning = (pid: number) => {
@@ -271,6 +272,25 @@ describe("Roblox's own tools", () => {
 		await jammed;
 		assert.match((await run("return tart.roblox.save_place()")).text, /Roblox's server didn't list its windows/);
 		assert.equal((await run("return tart.roblox.save_place()")).isError, false);
+	});
+
+	it("end their server with the cmd.exe it runs below, also when it hangs", { skip: process.platform !== "win32" }, async (t) => {
+		const folder = mkdtempSync(join(tmpdir(), "tart-roblox-"));
+		t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
+		const [bat, script] = [join(folder, "mcp.bat"), join(folder, "server.cjs")];
+		writeFileSync(script, `process.argv[1] = ${JSON.stringify(JSON.stringify([TOOLS, [ISLAND]]))};\n${SERVER}`);
+		writeFileSync(bat, `@"${process.execPath}" "${script}"\r\n`);
+		const { run, roblox } = setUp({ leaveMs: 50, launch: () => ({ command: bat, args: [] }) });
+		const pid = Number((await run("return (await tart.roblox.save_place()).data.pid")).text);
+		assert.ok(isRunning(pid));
+		t.after(() => isRunning(pid) && process.kill(pid));
+		const caller = new AbortController();
+		const jammed = run("return tart.roblox.jam()", new RequestLimits(caller.signal));
+		setTimeout(() => caller.abort(), 50);
+		await jammed;
+		await roblox.stop();
+		for (let look = 0; look < 100 && isRunning(pid); look++) await new Promise((resolve) => setTimeout(resolve, 5));
+		assert.ok(!isRunning(pid));
 	});
 
 	it("are told when the caller gives up", async () => {

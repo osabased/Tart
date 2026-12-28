@@ -16,6 +16,7 @@ import { localService, startMcp, type ToolService } from "./mcp.js";
 import { connectProxy, stopBridge } from "./proxy.js";
 import { isApplyingServerUpdate } from "./server-update.js";
 import { nextCallId } from "./bridge/calls.js";
+import { RobloxTools } from "./studio/roblox-tools.js";
 import { findServable } from "./studio/serving.js";
 
 const CONNECT_DELAY_MS = 100;
@@ -195,10 +196,12 @@ async function main(): Promise<void> {
 		if (project) bridge.call("sync", { ...project, unasked: true }, undefined, undefined, { id: nextCallId(), again: false, process: process.pid }).catch((err: Error) => log("couldn't have this project synced by itself:", err.message));
 		return bridge;
 	});
-	await startMcp(link, refreshed());
+	const roblox = new RobloxTools();
+	await startMcp(link, refreshed(), roblox);
 	log(`token at ${config.tokenPath}, cached tools at ${config.manifestPath}`);
 
-	const shutdown = () => process.exit(0);
+	let leaving: Promise<void> | undefined;
+	const shutdown = () => void (leaving ??= roblox.stop().finally(() => process.exit(0)));
 	process.on("SIGINT", shutdown);
 	process.on("SIGTERM", shutdown);
 	// All that some clients do to end a session, and all that is left of one that was killed.

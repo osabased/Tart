@@ -1,4 +1,6 @@
+import type { ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
+import { setTimeout as wait } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -6,13 +8,15 @@ import type { ProgressUpdate } from "../bridge/session.js";
 import type { OpenWindow } from "../bridge/windows.js";
 import { ROBLOX_CALL_MS } from "../codemode/plugin-tools.js";
 import { findArgumentProblem, searchCatalog, signatureOf, summarize } from "../codemode/schema-to-ts.js";
-import { config, robloxFolder } from "../config.js";
+import { config, log, robloxFolder } from "../config.js";
 import { untilAborted, type CallLimits } from "../limits.js";
 import { errorResult, textOf } from "../results.js";
+import { endUnchanged, treeOf } from "./processes.js";
 
 const START_MS = 20_000;
 /** An agent that used it once tends to use it again soon, and a start costs less than keeping it all day. */
 const IDLE_MS = 5 * 60_000;
+const LEAVE_MS = 2_000;
 const MAX_LISTED_SUMMARY = 110;
 
 /** Tart does these itself, in fewer words. They work, but the list only names them. */
@@ -100,6 +104,17 @@ export interface RobloxOptions {
 	disabled?: ReadonlySet<string>;
 	idleMs?: number;
 	listMs?: number;
+	leaveMs?: number;
+}
+
+/** On Windows the server runs below the cmd.exe of mcp.bat, so whoever ends only that leaves a server that hangs. */
+async function endTree(child: ChildProcess | undefined, leaveMs: number): Promise<void> {
+	if (!child?.pid || process.platform !== "win32") return;
+	const left = new Promise((resolve) => child.once("exit", resolve));
+	child.stdin?.end();
+	if (child.exitCode === null) await Promise.race([left, wait(leaveMs, undefined, { ref: false })]);
+	// Until Node has seen it exit, nothing else can have its number.
+	if (child.exitCode === null && child.signalCode === null) await endUnchanged(await treeOf(child.pid));
 }
 
 /** What a window is called without the place id or the file extension that only one of the two sides shows. */
@@ -123,16 +138,18 @@ export class RobloxTools {
 	private readonly disabled: ReadonlySet<string>;
 	private readonly idleMs: number;
 	private readonly listMs: number;
+	private readonly leaveMs: number;
 	private running: Promise<Running> | undefined;
 	private calls = 0;
 	private idle: NodeJS.Timeout | undefined;
 
-	constructor({ launch = robloxServer, allowed = config.robloxTools, disabled = config.disabledTools, idleMs = IDLE_MS, listMs = START_MS }: RobloxOptions = {}) {
+	constructor({ launch = robloxServer, allowed = config.robloxTools, disabled = config.disabledTools, idleMs = IDLE_MS, listMs = START_MS, leaveMs = LEAVE_MS }: RobloxOptions = {}) {
 		this.launch = launch;
 		this.allowed = allowed;
 		this.disabled = disabled;
 		this.idleMs = idleMs;
 		this.listMs = listMs;
+		this.leaveMs = leaveMs;
 	}
 
 	async call(asked: RobloxCall, onProgress?: (update: ProgressUpdate) => void, limits?: CallLimits): Promise<CallToolResult> {
@@ -244,8 +261,13 @@ export class RobloxTools {
 		const [{ Client }, { StdioClientTransport }] = await Promise.all([import("@modelcontextprotocol/sdk/client/index.js"), import("@modelcontextprotocol/sdk/client/stdio.js")]);
 		const running: Running = { client: new Client({ name: "tart", version: "0.1.0" }, { listChanged: { tools: { onChanged: (_err, tools) => void (running.tools = tools ?? running.tools) } } }), tools: [] };
 		running.client.onclose = ended;
+		const transport = new StdioClientTransport({ command, args, stderr: "ignore" });
+		const close = transport.close.bind(transport);
+		let closing: Promise<void> | undefined;
+		// The client closes it by itself as well, when a start fails.
+		transport.close = () => (closing ??= endTree(transport["_process"], this.leaveMs).catch((err: Error) => log("couldn't end Roblox's MCP server:", err.message)).then(close));
 		try {
-			await running.client.connect(new StdioClientTransport({ command, args, stderr: "ignore" }), { timeout: START_MS });
+			await running.client.connect(transport, { timeout: START_MS });
 			running.tools = (await running.client.listTools(undefined, { timeout: START_MS })).tools;
 		} catch (err) {
 			await running.client.close().catch(() => {});

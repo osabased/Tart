@@ -133,6 +133,15 @@ export function isWindowOf(studio: StudioProcess, file: string, opened?: Started
 /** The same, or the server or a client of its tests, which outlive the window. */
 export const isOfPlace = (studio: StudioProcess, file: string, opened?: Started) => isTestOf(studio.command, file) ?? isWindowOf(studio, file, opened);
 
+/** A process and all that it and those below it started, but for a Studio, which holds the person's work. The number of a parent that is gone can be another's by now, which is younger than its children then. */
+export const treeOf = async (id: number): Promise<(Started & { title: string })[]> => JSON.parse(await powershell(`$all = @(Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -and $_.Name -notlike 'RobloxStudio*' })
+$tree = @($all | Where-Object ProcessId -eq ${id})
+for ($at = 0; $at -lt $tree.Count; $at++) {
+	$parent = $tree[$at]
+	$tree += @($all | Where-Object { $_.ParentProcessId -eq $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate })
+}
+ConvertTo-Json -Compress -InputObject @($tree | ForEach-Object { @{ id = $_.ProcessId; started = ${STARTED}; title = '' } })`)) as (Started & { title: string })[];
+
 /** Ends one only while it is what it was when it was listed: held open, a process keeps its number. One that is ending already denies access. */
 export const endUnchanged = (wanted: readonly (Started & { title: string })[]) => powershell(`Add-Type -AssemblyName System.Core
 foreach ($each in (ConvertFrom-Json ${quoted(JSON.stringify(wanted.map(({ id, started, title }) => ({ id, started, title }))))})) {

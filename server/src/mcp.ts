@@ -392,8 +392,8 @@ export function enhancedService(service: ToolService, roblox = new RobloxTools()
 }
 
 /** `news` is for this session alone. */
-export async function startMcp(service: ToolService, news?: string): Promise<Server> {
-	const enhanced = enhancedService(service);
+export async function startMcp(service: ToolService, news?: string, roblox?: RobloxTools): Promise<Server> {
+	const enhanced = enhancedService(service, roblox);
 	const exposed =
 		config.mode === "classic"
 			? { ...enhanced, list: async () => classicTools(await service.list()) }
