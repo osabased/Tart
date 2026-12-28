@@ -183,6 +183,7 @@ Spec["profile_scripts hands memory to the live context and allows its seconds"] 
 end
 
 Spec["profile_scripts with stop ends the test that it started, and no other"] = function()
+	local Live = profileScripts(false, { Profile = { LastBuffer = {}, Observe = function(): string return "measured" end } })
 	for _, case in { { stop = true, isOpen = false }, { stop = false, isOpen = false }, { stop = true, isOpen = true } } do
 		local isOpen, stops = case.isOpen, 0
 		local Tool = profileScripts(true, {
@@ -192,12 +193,13 @@ Spec["profile_scripts with stop ends the test that it started, and no other"] = 
 				Launch = function(): any isOpen = true return { open = true, player = 1 } end,
 				Stop = function(): nil isOpen = false stops += 1 return nil end,
 			},
-			Bridge = { Invoke = function(): (boolean, any) return true, { content = { { text = "measured" } } } end },
+			Bridge = { Invoke = function(_: string, arguments: any): (boolean, any) return true, Live.Run(arguments) end },
 		})
 		local text = Tool.Run({ observe = {}, stop = case.stop }).content[1].text
 		local shouldStop = case.stop and not case.isOpen
 		assert(stops == (if shouldStop then 1 else 0), `{stops} stops`)
 		assert((string.find(text, "still open", 1, true) ~= nil) == (not case.stop and not case.isOpen), text)
+		assert((string.find(text, "can reopen it", 1, true) == nil) == shouldStop, text)
 	end
 end
 

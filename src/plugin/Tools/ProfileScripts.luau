@@ -273,7 +273,7 @@ local function measure(arguments: any, marker: Profile.Marker?): ({ string }, bo
 		table.insert(parts, body)
 		failed = failed or hammerFailed
 	end
-	if Profile.LastBuffer and (observe or arguments.targets) then
+	if Profile.LastBuffer and (observe or arguments.targets) and not arguments.stop then
 		table.insert(
 			parts,
 			'The last capture is still held here: run_luau with vm = "plugin" in this context can reopen it with '
@@ -392,6 +392,8 @@ local function measureInTest(arguments: any, onStarted: () -> ()): Result
 		top = arguments.top,
 		dump = arguments.dump,
 		name = arguments.name,
+		-- The capture goes with the test.
+		stop = arguments.stop and started,
 	}, totalSeconds + 60)
 
 	if not reached then
