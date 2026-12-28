@@ -1,7 +1,8 @@
 // Studio's processes, as Windows tells of them. The person's own windows are among them, so whatever ends one says exactly which it means.
 
 import { execFile } from "node:child_process";
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { promisify } from "node:util";
 import type { Connection } from "../bridge/session.js";
 
@@ -207,8 +208,8 @@ export function lockedBy(file: string): number | undefined {
 }
 
 /** Studio takes whoever has the number in a lock next for another editor, so one that is ended mustn't leave its own. */
-export function removeLock(file: string): void {
+export async function removeLock(file: string): Promise<void> {
 	const id = lockedBy(file);
 	// Windows can hold on to it for a moment after its Studio is gone. It only tries again for what it takes for a folder.
-	if (id === undefined || !isAlive(id)) rmSync(`${file}.lock`, { force: true, recursive: true, maxRetries: 10, retryDelay: 50 });
+	if (id === undefined || !isAlive(id)) await rm(`${file}.lock`, { force: true, recursive: true, maxRetries: 10, retryDelay: 50 });
 }
