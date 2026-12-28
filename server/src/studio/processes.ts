@@ -11,6 +11,8 @@ const STUDIO = "RobloxStudioBeta.exe";
 const INSTALLER = "RobloxStudioInstaller.exe";
 /** Windows gives the same moment in microseconds to one question and in finer steps to another. */
 const SAME_MOMENT_MS = 2;
+/** The clock a program reads and the one processes are stamped with can be a tick apart. */
+const CLOCK_STEP_MS = 16;
 /** One that has just started trades in the sign-in, at most 5 s on in 91 logs, and ended before it saved the new one it could leave none. */
 const SIGNED_IN_MS = 8_000;
 const ENDED_WITHIN_MS = 15_000;
@@ -133,9 +135,22 @@ export function isWindowOf(studio: StudioProcess, file: string, opened?: Started
 /** The same, or the server or a client of its tests, which outlive the window. */
 export const isOfPlace = (studio: StudioProcess, file: string, opened?: Started) => isTestOf(studio.command, file) ?? isWindowOf(studio, file, opened);
 
-/** A process and all that it and those below it started, but for a Studio, which holds the person's work. The number of a parent that is gone can be another's by now, which is younger than its children then. */
-export const treeOf = async (id: number): Promise<(Started & { title: string })[]> => JSON.parse(await powershell(`$all = @(Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -and $_.Name -notlike 'RobloxStudio*' })
-$tree = @($all | Where-Object ProcessId -eq ${id})
+/** A process that was started after `from` and still ran at `until`, in epoch ms. Another that had its number did so before or after. */
+export interface Spawned {
+	id: number;
+	from: number;
+	until: number;
+}
+
+/**
+ * A process and all that it and those below it started, but for a Studio, which holds the person's work. Once it is gone,
+ * those it had started by `until` stand in for it. The number of a parent that is gone can be another's by now, which is
+ * younger than its children then.
+ */
+export const treeOf = async ({ id, from, until }: Spawned): Promise<(Started & { title: string })[]> => JSON.parse(await powershell(`$all = @(Get-CimInstance Win32_Process | Where-Object { $_.CreationDate -and $_.Name -notlike 'RobloxStudio*' })
+$then = @($all | Where-Object { $_.ProcessId -eq ${id} -or $_.ParentProcessId -eq ${id} } | Where-Object { $started = ${STARTED}; $started -ge ${from - CLOCK_STEP_MS} -and $started -le ${until + CLOCK_STEP_MS} })
+$tree = @($then | Where-Object ProcessId -eq ${id})
+if (-not $tree) { $tree = $then }
 for ($at = 0; $at -lt $tree.Count; $at++) {
 	$parent = $tree[$at]
 	$tree += @($all | Where-Object { $_.ParentProcessId -eq $parent.ProcessId -and $_.CreationDate -ge $parent.CreationDate })

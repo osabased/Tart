@@ -7,7 +7,7 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { endUnchanged, isAlive, powershell, processesConnectedTo, removeLock } from "../dist/studio/processes.js";
+import { endUnchanged, isAlive, powershell, processesConnectedTo, removeLock, treeOf } from "../dist/studio/processes.js";
 import { oneStart } from "../dist/studio/starts.js";
 import { until, wait } from "./harness.mjs";
 
@@ -52,6 +52,27 @@ describe("the machine's own processes", { skip: !isWindows }, () => {
 		await endUnchanged([wanted, wanted]);
 		await until(() => !isAlive(child.pid));
 		await endUnchanged([wanted]);
+	});
+
+	test("what a process started is found when that one is gone, and nothing by a number that another has now", async (t) => {
+		const from = Date.now();
+		const code = `const { pid } = require("node:child_process").spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { detached: true, stdio: "ignore", windowsHide: true });
+			process.stdout.write(String(pid));
+			setInterval(() => {}, 1000);`;
+		const parent = spawn(process.execPath, ["-e", code], { windowsHide: true });
+		t.after(() => parent.kill());
+		const child = Number(String((await once(parent.stdout, "data"))[0]));
+		t.after(() => process.kill(child));
+		const now = { id: parent.pid, from, until: Date.now() };
+		const before = { ...now, from: from - 60_000, until: from - 30_000 };
+		const idsOf = async (spawned) => (await treeOf(spawned)).map(({ id }) => id);
+		const all = await idsOf(now);
+		assert.ok(all.includes(parent.pid) && all.includes(child), "Windows adds a console host of its own");
+		assert.deepEqual(await idsOf(before), []);
+		parent.kill();
+		await once(parent, "exit");
+		assert.ok((await idsOf(now)).includes(child));
+		assert.deepEqual(await idsOf(before), []);
 	});
 
 	test("everything else goes on while Windows holds on to a lock file", async (t) => {

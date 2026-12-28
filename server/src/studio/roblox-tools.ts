@@ -1,6 +1,7 @@
-import type { ChildProcess } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { RequestOptions } from "@modelcontextprotocol/sdk/shared/protocol.js";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
@@ -11,12 +12,12 @@ import { findArgumentProblem, searchCatalog, signatureOf, summarize } from "../c
 import { config, log, robloxFolder } from "../config.js";
 import { untilAborted, type CallLimits } from "../limits.js";
 import { errorResult, textOf } from "../results.js";
-import { endUnchanged, treeOf } from "./processes.js";
 
 const START_MS = 20_000;
 /** An agent that used it once tends to use it again soon, and a start costs less than keeping it all day. */
 const IDLE_MS = 5 * 60_000;
 const LEAVE_MS = 2_000;
+const END_TREE = fileURLToPath(new URL("./end-tree.js", import.meta.url));
 const MAX_LISTED_SUMMARY = 110;
 
 /** Tart does these itself, in fewer words. They work, but the list only names them. */
@@ -26,7 +27,7 @@ const TART_HAS: ReadonlySet<string> = new Set([
 ]);
 /** These only read, or act on the open place or this computer. Any other, one Roblox adds later too, waits for the user to name it in TART_ROBLOX_TOOLS. */
 const ALLOWED: ReadonlySet<string> = new Set([
-	"capture_plugin_gui", "get_best_practices", "get_permissions", "get_roblox_skill", "http_get", "insert_asset", "list_place", "list_plugin_actions",
+	"capture_plugin_gui", "get_best_practices", "get_permissions", "get_roblox_skill", "insert_asset", "list_place", "list_plugin_actions",
 	"list_plugin_guis", "list_roblox_skills", "save_place", "search_asset", "video_capture", "wait_job_finished",
 ]);
 /** What the user turned off when they turned off that tool of Tart's. */
@@ -63,6 +64,13 @@ interface RobloxStudio {
 interface Running {
 	client: Client;
 	tools: Tool[];
+}
+
+interface Server {
+	ready: Promise<Running>;
+	isStopped: boolean;
+	/** There as soon as its process is, long before it is ready. */
+	close?: () => Promise<void>;
 }
 
 /** As https://create.roblox.com/docs/studio/mcp gives it. */
@@ -107,14 +115,22 @@ export interface RobloxOptions {
 	leaveMs?: number;
 }
 
-/** On Windows the server runs below the cmd.exe of mcp.bat, so whoever ends only that leaves a server that hangs. */
-async function endTree(child: ChildProcess | undefined, leaveMs: number): Promise<void> {
-	if (!child?.pid || process.platform !== "win32") return;
-	const left = new Promise((resolve) => child.once("exit", resolve));
-	child.stdin?.end();
-	if (child.exitCode === null) await Promise.race([left, wait(leaveMs, undefined, { ref: false })]);
+const couldNotEnd = (problem: unknown) => log("couldn't end Roblox's MCP server:", problem);
+
+/**
+ * On Windows the server runs below the cmd.exe of mcp.bat, so whoever ends only that leaves a server that hangs. A helper
+ * that outlives Tart ends all of it, as MCP clients kill Tart 2 s after they end its input.
+ */
+async function endTree(child: ChildProcess | undefined, from: number, leaveMs: number): Promise<void> {
 	// Until Node has seen it exit, nothing else can have its number.
-	if (child.exitCode === null && child.signalCode === null) await endUnchanged(await treeOf(child.pid));
+	if (!child?.pid || child.exitCode !== null || child.signalCode !== null || process.platform !== "win32") return;
+	const left = new Promise<boolean>((resolve) => child.once("exit", () => resolve(true)));
+	const helper = spawn(process.execPath, [END_TREE, JSON.stringify({ id: child.pid, from, until: Date.now(), leaveMs })], { detached: true, stdio: "ignore", windowsHide: true });
+	const ended = new Promise<unknown>((resolve) => helper.once("exit", resolve).once("error", resolve));
+	child.stdin?.end();
+	if (await Promise.race([left, wait(leaveMs, false, { ref: false })])) return void helper.kill();
+	const problem = await ended;
+	if (problem !== 0) couldNotEnd(problem);
 }
 
 /** What a window is called without the place id or the file extension that only one of the two sides shows. */
@@ -139,7 +155,7 @@ export class RobloxTools {
 	private readonly idleMs: number;
 	private readonly listMs: number;
 	private readonly leaveMs: number;
-	private running: Promise<Running> | undefined;
+	private server: Server | undefined;
 	private calls = 0;
 	private idle: NodeJS.Timeout | undefined;
 
@@ -167,9 +183,11 @@ export class RobloxTools {
 
 	async stop(): Promise<void> {
 		clearTimeout(this.idle);
-		const running = this.running;
-		this.running = undefined;
-		await running?.then(({ client }) => client.close()).catch(() => {});
+		const server = this.server;
+		if (!server) return;
+		this.server = undefined;
+		server.isStopped = true;
+		await server.close?.().catch(() => {});
 	}
 
 	private async answer({ tool: name, args = {}, help, full, window, windows }: RobloxCall, onProgress?: (update: ProgressUpdate) => void, signal?: AbortSignal): Promise<CallToolResult> {
@@ -245,27 +263,30 @@ export class RobloxTools {
 	}
 
 	private started(): Promise<Running> {
-		if (this.running) return this.running;
+		if (this.server) return this.server.ready;
+		const server = { isStopped: false } as Server;
 		const ended = () => {
-			if (this.running === starting) this.running = undefined;
+			if (this.server === server) this.server = undefined;
 		};
-		const starting: Promise<Running> = this.start(() => ended());
-		this.running = starting;
-		starting.catch(ended);
-		return starting;
+		this.server = server;
+		server.ready = this.start(server, ended);
+		server.ready.catch(ended);
+		return server.ready;
 	}
 
-	private async start(ended: () => void): Promise<Running> {
+	private async start(server: Server, ended: () => void): Promise<Running> {
 		const { command, args } = this.launch();
 		// Only a chat that needs them pays for loading these.
 		const [{ Client }, { StdioClientTransport }] = await Promise.all([import("@modelcontextprotocol/sdk/client/index.js"), import("@modelcontextprotocol/sdk/client/stdio.js")]);
+		if (server.isStopped) throw new Error("Roblox's MCP server didn't start: the chat ended");
 		const running: Running = { client: new Client({ name: "tart", version: "0.1.0" }, { listChanged: { tools: { onChanged: (_err, tools) => void (running.tools = tools ?? running.tools) } } }), tools: [] };
 		running.client.onclose = ended;
 		const transport = new StdioClientTransport({ command, args, stderr: "ignore" });
 		const close = transport.close.bind(transport);
 		let closing: Promise<void> | undefined;
+		const from = Date.now();
 		// The client closes it by itself as well, when a start fails.
-		transport.close = () => (closing ??= endTree(transport["_process"], this.leaveMs).catch((err: Error) => log("couldn't end Roblox's MCP server:", err.message)).then(close));
+		transport.close = server.close = () => (closing ??= endTree(transport["_process"], from, this.leaveMs).catch(couldNotEnd).then(close));
 		try {
 			await running.client.connect(transport, { timeout: START_MS });
 			running.tools = (await running.client.listTools(undefined, { timeout: START_MS })).tools;

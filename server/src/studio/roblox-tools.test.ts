@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, it } from "node:test";
+import { afterEach, describe, it, type TestContext } from "node:test";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { withWindows } from "../bridge/windows.js";
 import { QuickJsExecutor } from "../codemode/executor.js";
@@ -36,6 +38,7 @@ const TOOLS = [
 	tool("open_place"),
 	tool("close_place"),
 	tool("added_later"),
+	tool("http_get", { url: { type: "string" } }, ["url"]),
 	tool("open_cloud_invoke", { endpoint: { type: "string" } }, ["endpoint"]),
 ];
 
@@ -116,6 +119,16 @@ function setUp({ studios = [ISLAND, LOCAL], windows = [islandWindow], allowed = 
 	return { run, roblox, listed: async () => (await service.list())[0]!.description! };
 }
 
+/** The same server below an mcp.bat, as Studio has it. `more` runs in it as well. */
+function batOf(t: TestContext, more = ""): Launch {
+	const folder = mkdtempSync(join(tmpdir(), "tart-roblox-"));
+	t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
+	const [bat, script] = [join(folder, "mcp.bat"), join(folder, "server.cjs")];
+	writeFileSync(script, `process.argv[1] = ${JSON.stringify(JSON.stringify([TOOLS, [ISLAND]]))};\n${SERVER}${more}`);
+	writeFileSync(bat, `@"${process.execPath}" "${script}"\r\n`);
+	return { command: bat, args: [] };
+}
+
 const isRunning = (pid: number) => {
 	try {
 		return process.kill(pid, 0);
@@ -130,7 +143,7 @@ describe("Roblox's own tools", () => {
 		const { text } = await run('return tart.help("roblox")');
 		assert.match(text, /^save_place: What save_place does\.$/m);
 		assert.match(text, /own tools: execute_luau, list_roblox_studios$/m);
-		assert.match(text, /^Off until the user names them in TART_ROBLOX_TOOLS: added_later, close_place, open_cloud_invoke, open_place, store_image, upload_image$/m);
+		assert.match(text, /^Off until the user names them in TART_ROBLOX_TOOLS: added_later, close_place, http_get, open_cloud_invoke, open_place, store_image, upload_image$/m);
 		assert.equal((await run("return tart.roblox()")).text, text);
 		assert.match((await run('return tart.help("roblox.insert_asset")')).text, /^tart\.roblox\.insert_asset\(\{assetId,datamodel_type\?:'Edit'\}\)\n/);
 		assert.match((await run('return tart.help("roblox.added_later")')).text, /Off until named in TART_ROBLOX_TOOLS/);
@@ -210,7 +223,7 @@ describe("Roblox's own tools", () => {
 
 	it("stay off until the user names them, where they aren't known to be harmless", async () => {
 		const { run } = setUp();
-		for (const name of ["open_cloud_invoke", "upload_image", "open_place", "added_later"]) {
+		for (const name of ["http_get", "open_cloud_invoke", "upload_image", "open_place", "added_later"]) {
 			assert.match((await run(`return tart.roblox.${name}({})`)).text, new RegExp(`${name} may .*off until the user adds it to TART_ROBLOX_TOOLS`));
 		}
 		assert.equal((await setUp({ allowed: ["added_later"] }).run("return tart.roblox.added_later()")).isError, false);
@@ -275,12 +288,8 @@ describe("Roblox's own tools", () => {
 	});
 
 	it("end their server with the cmd.exe it runs below, also when it hangs", { skip: process.platform !== "win32" }, async (t) => {
-		const folder = mkdtempSync(join(tmpdir(), "tart-roblox-"));
-		t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10 }));
-		const [bat, script] = [join(folder, "mcp.bat"), join(folder, "server.cjs")];
-		writeFileSync(script, `process.argv[1] = ${JSON.stringify(JSON.stringify([TOOLS, [ISLAND]]))};\n${SERVER}`);
-		writeFileSync(bat, `@"${process.execPath}" "${script}"\r\n`);
-		const { run, roblox } = setUp({ leaveMs: 50, launch: () => ({ command: bat, args: [] }) });
+		const bat = batOf(t);
+		const { run, roblox } = setUp({ leaveMs: 50, launch: () => bat });
 		const pid = Number((await run("return (await tart.roblox.save_place()).data.pid")).text);
 		assert.ok(isRunning(pid));
 		t.after(() => isRunning(pid) && process.kill(pid));
@@ -291,6 +300,41 @@ describe("Roblox's own tools", () => {
 		await roblox.stop();
 		for (let look = 0; look < 100 && isRunning(pid); look++) await new Promise((resolve) => setTimeout(resolve, 5));
 		assert.ok(!isRunning(pid));
+	});
+
+	it("end a server that hangs also when Tart is killed the moment it leaves", { skip: process.platform !== "win32" }, async (t) => {
+		const bat = batOf(t, "process.exit = () => {};\nsetInterval(() => {}, 1000);");
+		const tools = new URL("./roblox-tools.js", import.meta.url).href;
+		const code = `import { RobloxTools } from ${JSON.stringify(tools)};
+			const roblox = new RobloxTools({ leaveMs: 50, launch: () => (${JSON.stringify(bat)}) });
+			const { content } = await roblox.call({ tool: "save_place" });
+			process.stdout.write(String(JSON.parse(content[0].text).pid), () => {
+				void roblox.stop();
+				process.kill(process.pid, "SIGKILL");
+			});`;
+		const tart = spawn(process.execPath, ["--input-type=module", "-e", code], { windowsHide: true });
+		const pid = Number(String((await once(tart.stdout, "data"))[0]));
+		assert.ok(pid > 0);
+		t.after(() => isRunning(pid) && process.kill(pid));
+		for (const deadline = Date.now() + 60_000; isRunning(pid) && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 5));
+		assert.ok(!isRunning(pid));
+	});
+
+	it("don't hold up the end of a chat whose server never answered", async () => {
+		const code = 'require("node:fs").writeFileSync(process.argv[1], ""); process.stdin.on("end", () => process.exit(0)).resume();';
+		const file = join(mkdtempSync(join(tmpdir(), "tart-roblox-")), "started");
+		const { run, roblox } = setUp({ launch: () => ({ command: process.execPath, args: ["-e", code, file] }) });
+		const asked = run("return tart.roblox()");
+		while (!existsSync(file)) await new Promise((resolve) => setTimeout(resolve, 5));
+		await roblox.stop();
+		assert.match((await asked).text, /didn't start: .*Connection closed/);
+	});
+
+	it("start no server for a chat that ended meanwhile", async () => {
+		const { roblox } = setUp({ command: "no-such-command-here" });
+		const asked = roblox.call({});
+		await roblox.stop();
+		assert.match(textOf((await asked).content), /didn't start: the chat ended/);
 	});
 
 	it("are told when the caller gives up", async () => {

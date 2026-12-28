@@ -218,7 +218,7 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. |
 | `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. Hiding any also turns off the tools of Roblox's own server that read, edit and play the place as Tart's do. Hiding `open`, `close` or `upload_image` turns off that server's for the same, also when `TART_ROBLOX_TOOLS` names them. `roblox` turns off all of that server's. |
-| `TART_ROBLOX_TOOLS` | none | More tools of Roblox's own server that agents may call, separated by commas. Without it they get those known to only read, or to act on the open place or your computer. The rest stay off, such as `generate_mesh`, `upload_image` and `open_cloud_invoke`, and so does whatever Roblox adds later. `tart.help("roblox")` lists them. |
+| `TART_ROBLOX_TOOLS` | none | More tools of Roblox's own server that agents may call, separated by commas. Without it they get those known to only read, or to act on the open place or your computer. The rest stay off, such as `generate_mesh`, `upload_image`, `open_cloud_invoke` and `http_get` (it can reach any address on the web), and so does whatever Roblox adds later. `tart.help("roblox")` lists them. |
 | `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for `upload_image`, where Studio can't upload by itself. It needs to read and write assets. |
 | `ROBLOX_GROUP_ID` | none | Uploads images to this group instead of your account. |
 
