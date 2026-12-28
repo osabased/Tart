@@ -544,7 +544,8 @@ The server hashes the file the same way, so the two only differ when the content
 
 `problem` is `differs`, `not on disk` (a script in a folder that Rojo syncs, without a file there), or
 `not in studio` (a file that never synced). `skipped` counts the scripts that weren't compared: those Rojo doesn't manage or was
-told to leave alone, and those it makes of a data file or a model, which have no text of their own. Refused
+told to leave alone, and those it makes of a data file or a model, which have no text of their own. `notes`, when there are any, is a list of sentences for the
+reply: a project file that couldn't be read, or one with `syncRules`, which aren't taken into account. Refused
 with `-32600` when the chat whose call this is part of has no `default.project.json` — start it from the project
 folder, or point `TART_PROJECT` at one. A request the plugin
 makes while it runs a call names that call's id as `call`, beside `method`: that is how the server knows whose it is.

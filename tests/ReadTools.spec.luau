@@ -343,6 +343,8 @@ Spec["drift is of what the editor has, and says how many scripts it left out"] =
 	answer.drift = { { path = "ServerScriptService.Shop", problem = "differs", file = "Shop.luau" } }
 	text = textOf(tool.Run({ drift = true }))
 	assert(string.find(text, "^1 of 1 script%(s%) disagree with game%.project%.json:\n") and string.find(text, "Not compared: 1 more", 1, true), text)
+	answer = { drift = {}, projectPath = "game.project.json", skipped = 0, notes = { "p.project.json couldn't be read.", "It has syncRules." } }
+	expect(textOf(tool.Run({ drift = true })), "Studio and game.project.json agree on all 2 script(s).\np.project.json couldn't be read.\nIt has syncRules.")
 	-- As a server from before the count answers.
 	answer = { drift = {}, projectPath = "game.project.json" }
 	expect(textOf(tool.Run({ drift = true })), "Studio and game.project.json agree on all 2 script(s).")

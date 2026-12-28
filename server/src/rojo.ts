@@ -80,13 +80,17 @@ export class RojoMap {
 	private readonly isWhole = new Map<string, boolean>();
 	/** What a project says to pass over, and the folder it is said of. */
 	private readonly ignored: { base: string; glob: RegExp }[] = [];
+	/** Why a comparison with these files may be wrong, or lack some. */
+	private readonly notes = new Set<string>();
 	isEmpty = true;
 
 	constructor(readonly projectPath: string) {
-		this.read(JSON.parse(readFileSync(projectPath, "utf8")), [], dirname(projectPath));
+		this.read(readJsonc(projectPath), [], projectPath);
 	}
 
-	private read({ tree, globIgnorePaths }: Record<string, unknown>, path: Names, base: string): void {
+	private read({ tree, globIgnorePaths, syncRules }: Record<string, unknown>, path: Names, file: string): void {
+		const base = dirname(file);
+		if (Array.isArray(syncRules) && syncRules.length > 0) this.notes.add(`The syncRules of ${file} aren't taken into account, so files they are about may be listed wrongly.`);
 		if (Array.isArray(globIgnorePaths)) this.ignored.push(...globIgnorePaths.map((glob) => ({ base: base + sep, glob: new RegExp(`^${globSource(sep === "\\" ? String(glob).replaceAll("\\", "/") : String(glob))}$`) })));
 		this.collect(tree, path, base);
 	}
@@ -145,7 +149,7 @@ export class RojoMap {
 			this.files.set(JSON.stringify(at), files);
 			if (!files.has(suffix)) files.set(suffix, file);
 		} else if (name === "init.meta.json") {
-			if (readJson(file).ignoreUnknownInstances === true) this.isWhole.set(JSON.stringify(path), false);
+			if (this.readInside(file).ignoreUnknownInstances === true) this.isWhole.set(JSON.stringify(path), false);
 		} else if (PROJECT_FILE.test(name)) {
 			this.addProject(file, own(PROJECT_FILE.exec(name)?.[1]), isNamed);
 		} else if (MADE_FILE.test(name)) {
@@ -155,8 +159,18 @@ export class RojoMap {
 
 	/** A package's own project, which says what it is called unless the tree that led here does. */
 	private addProject(file: string, path: Names, isNamed: boolean): void {
-		const project = readJson(file);
-		this.read(project, !isNamed && typeof project.name === "string" ? [...path.slice(0, -1), project.name] : path, dirname(file));
+		const project = this.readInside(file);
+		this.read(project, !isNamed && typeof project.name === "string" ? [...path.slice(0, -1), project.name] : path, file);
+	}
+
+	/** What a file inside the project holds, or nothing and a note of why. */
+	private readInside(file: string): Record<string, unknown> {
+		try {
+			return readJsonc(file);
+		} catch (err) {
+			this.notes.add(`${file} couldn't be read, so nothing it says is taken into account: ${(err as Error).message}`);
+			return {};
+		}
 	}
 
 	/** The disk file backing a DataModel path, or undefined when Rojo doesn't manage it. */
@@ -184,7 +198,7 @@ export class RojoMap {
 	 * `root` is what Studio looked under, so only the files that belong there are missed. `skipped` counts the scripts that
 	 * no script file makes, which nothing is known about.
 	 */
-	compare(scripts: ScriptHash[], root: Names = []): { drift: Drift[]; skipped: number } {
+	compare(scripts: ScriptHash[], root: Names = []): { drift: Drift[]; skipped: number; notes?: string[] } {
 		const drift: Drift[] = [];
 		const seen = new Set<string>();
 		let skipped = 0;
@@ -214,17 +228,14 @@ export class RojoMap {
 			if (!root.every((name, index) => path[index] === name)) continue;
 			for (const file of files.values()) if (!seen.has(key + file)) drift.push({ path: path.join("."), file, problem: "not in studio" });
 		}
-		return { drift, skipped };
+		return { drift, skipped, ...(this.notes.size > 0 && { notes: [...this.notes] }) };
 	}
 }
 
-/** What a file inside the project holds, or nothing: Rojo says itself what is wrong with a bad one. */
-function readJson(file: string): Record<string, unknown> {
-	try {
-		return (JSON.parse(readFileSync(file, "utf8")) ?? {}) as Record<string, unknown>;
-	} catch {
-		return {};
-	}
+/** JSON as Rojo reads it, with comments and trailing commas. */
+export function readJsonc(file: string): Record<string, unknown> {
+	const bare = readFileSync(file, "utf8").replace(/("(?:\\.|[^"\\])*")|\/\/.*|\/\*[^]*?\*\//g, (_, text?: string) => text ?? " ");
+	return (JSON.parse(bare.replace(/("(?:\\.|[^"\\])*")|,(?=\s*[\]}])/g, "$1")) ?? {}) as Record<string, unknown>;
 }
 
 /** A glob as Rojo reads it, where `*` crosses folders too. */

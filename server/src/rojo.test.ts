@@ -117,8 +117,27 @@ test("a package with a project file of its own is what that file makes of it", (
 		"vendor/_Index/broken/a.lua": SOURCE,
 	});
 	const own = script("ReplicatedStorage/Packages/_Index/p");
-	assert.deepEqual(map.compare([own, script("ServerStorage/Elsewhere")]), { drift: [], skipped: 1 });
+	const { notes, ...compared } = map.compare([own, script("ServerStorage/Elsewhere")]);
+	assert.deepEqual(compared, { drift: [], skipped: 1 });
+	assert.equal(notes?.length, 1);
+	assert.match(notes[0]!, /broken.default\.project\.json couldn't be read, so nothing it says is taken into account: /);
 	assert.deepEqual(said(map.compare([own, script("ReplicatedStorage/Packages/_Index/broken/a"), script("ReplicatedStorage/Packages/_Index/New")])), ["not on disk: ReplicatedStorage.Packages._Index.New"]);
+});
+
+test("project files are read with comments and trailing commas, and what a string holds stays", () => {
+	const { map } = projectOf({ ReplicatedStorage: { Packages: { $path: "vendor" } } }, {
+		"vendor/p/default.project.json": '{ // its "own"\n"name": "a//b,]", /* , */ "tree": { "$path": "lib", /* "}" */ }, }',
+		"vendor/p/lib/init.lua": SOURCE,
+	});
+	const own = { ...script(""), path: ["ReplicatedStorage", "Packages", "a//b,]"], hash: 1 };
+	assert.deepEqual(said(map.compare([own])), ["differs: ReplicatedStorage.Packages.a//b,]"]);
+	writeFileSync(map.projectPath, `${JSON.stringify({ tree: { ReplicatedStorage: { $path: "vendor" } } }).slice(0, -1)}, // the end\n}`);
+	assert.ok(rojoMap(map.projectPath) instanceof RojoMap);
+});
+
+test("a project with syncRules says that they aren't taken into account", () => {
+	const { map } = projectOf({ ReplicatedStorage: { $path: "src" } }, { "src/A.luau": SOURCE }, { syncRules: [{ pattern: "*.story.luau", use: "ignore" }] });
+	assert.match(map.compare([script("ReplicatedStorage/A")]).notes!.join(), /^The syncRules of .*default\.project\.json aren't taken into account/);
 });
 
 test("a script that no script file makes, or that Rojo leaves alone, is no drift", () => {
@@ -165,7 +184,7 @@ test("every script Rojo makes of a project has the same file here", () => {
 			"src/shared/data.json": {},
 			"vendor/_Index/a_p@1.0.0/p/default.project.json": { name: "p", globIgnorePaths: ["lib/deep"], tree: { $path: "lib" } },
 			"vendor/_Index/a_q@1.0.0/q/default.project.json": { name: "Named", tree: { $className: "Folder", In: { $path: "lib" }, F: { $path: "f.luau" } } },
-			"vendor/_Index/a_r@1.0.0/r/default.project.json": { tree: { $path: "lib" } },
+			"vendor/_Index/a_r@1.0.0/r/default.project.json": '{ // Rojo takes\n"tree": { "$path": "lib", /* these */ }, }',
 			"vendor/other.project.json": { name: "Else", tree: { $path: "_Index/a_q@1.0.0/q/lib" } },
 		},
 		{ globIgnorePaths: ["**/*.{spec,test}.luau", "**/mock[r-t]/**", "**/[[]old[]]/**", "**/b[^a]/**", `src${sep}server${sep}deep${sep}*`, "**/init.luau"] },

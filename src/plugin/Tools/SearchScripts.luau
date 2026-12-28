@@ -114,6 +114,9 @@ local function checkDrift(root: Instance): Result
 	if unreadable > 0 then
 		rest ..= ` {unreadable} couldn't be read -- allow script injection for Tart in Plugin Management.`
 	end
+	for _, note in payload.notes or {} do
+		rest ..= `\n{note}`
+	end
 	if #drift == 0 then
 		return Reply.Text(`Studio and {payload.projectPath} agree on all {#scripts - skipped} script(s).{rest}`)
 	end
