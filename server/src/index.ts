@@ -10,7 +10,7 @@ import { loadOrCreateToken } from "./auth.js";
 import { initProject, refreshProject } from "./init.js";
 import { Manifest } from "./manifest.js";
 import { SessionRegistry } from "./bridge/registry.js";
-import { restartOnNewBuild, waitForTurn } from "./bridge/handover.js";
+import { restartOnNewBuild, waitForTurn, waitsItsTurn } from "./bridge/handover.js";
 import { startBridge } from "./bridge/server.js";
 import { TartCloseCode } from "./protocol.js";
 import { localService, startMcp, type ToolService } from "./mcp.js";
@@ -24,6 +24,7 @@ const SPAWN_CONNECT_ATTEMPTS = 50;
 // A bridge that restarts itself is back within about a second, so give it that before starting another.
 const RETURN_CONNECT_ATTEMPTS = 15;
 const WMI_SPAWN_TIMEOUT_MS = 15_000;
+const ENTRY = fileURLToPath(import.meta.url);
 
 /** Runs only the WebSocket bridge on ws://127.0.0.1:<port>, independent of any MCP client's stdio, once process `before` is gone. */
 async function runBridgeDaemon(before?: number): Promise<void> {
@@ -47,15 +48,18 @@ async function runBridgeDaemon(before?: number): Promise<void> {
 
 	log(`bridge daemon pid ${process.pid} ready on ws://${config.host}:${config.port}`);
 
+	const close = (then: () => void) => {
+		bridge.once("close", then);
+		bridge.close();
+		for (const client of bridge.clients) client.terminate();
+	};
 	const endRestarts = restartOnNewBuild({
 		build,
 		isInUse: () => registry.isBusy() || isApplyingServerUpdate(),
 		startNext: () => spawnBridgeDaemon(process.pid),
-		makeWay: () => {
-			bridge.once("close", () => process.exit(0));
-			bridge.close();
-			for (const client of bridge.clients) client.terminate();
-		},
+		makeWay: () => close(() => process.exit(0)),
+		canWait: () => waitsItsTurn(ENTRY),
+		closeThenStart: () => close(() => void spawnBridgeDaemon().finally(() => process.exit(0))),
 	});
 	registry.once("stop", (asker: WebSocket) => {
 		log("asked to stop");
@@ -91,12 +95,12 @@ if ($result.ReturnValue -ne 0) { throw "Win32_Process.Create returned $($result.
 $result.ProcessId
 `;
 
-async function spawnBridgeOutsideTree(entry: string, args: string[]): Promise<number> {
+async function spawnBridgeOutsideTree(args: string[]): Promise<number> {
 	const { stdout } = await promisify(execFile)(
 		"powershell.exe",
 		["-NoProfile", "-NonInteractive", "-Command", WMI_SPAWN_SCRIPT],
 		{
-			env: { ...process.env, TART_BRIDGE_COMMAND: `"${process.execPath}" "${entry}" ${args.join(" ")}` },
+			env: { ...process.env, TART_BRIDGE_COMMAND: `"${process.execPath}" "${ENTRY}" ${args.join(" ")}` },
 			timeout: WMI_SPAWN_TIMEOUT_MS,
 			windowsHide: true,
 		},
@@ -107,16 +111,15 @@ async function spawnBridgeOutsideTree(entry: string, args: string[]): Promise<nu
 
 /** One that comes after another waits for that one's process to end. Gives its own process id. */
 async function spawnBridgeDaemon(before?: number): Promise<number | undefined> {
-	const entry = fileURLToPath(import.meta.url);
 	const args = ["--bridge", ...(before ? [String(before)] : [])];
 	if (process.platform === "win32") {
 		try {
-			return await spawnBridgeOutsideTree(entry, args);
+			return await spawnBridgeOutsideTree(args);
 		} catch (err) {
 			log("couldn't start the bridge through WMI, starting it as a child instead:", (err as Error).message);
 		}
 	}
-	const child = spawn(process.execPath, [entry, ...args], {
+	const child = spawn(process.execPath, [ENTRY, ...args], {
 		detached: true,
 		stdio: "ignore",
 		windowsHide: true,
