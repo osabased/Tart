@@ -9,8 +9,9 @@ export const MAX_ALLOWED_RETURN_CHARS = 44_000;
 const OVERVIEW_CHARS = 2_500;
 const DEFAULT_MAX_SPILLS = 20;
 const MAX_HELD_CHARS = 32_000_000;
-/** Below the default cap, so a page that is returned isn't clipped again. */
-export const DEFAULT_SLICE_LIMIT = 11_800;
+/** What a page says about itself, so one that is returned isn't clipped again. */
+const PAGE_NOTE_CHARS = 200;
+const DEFAULT_SLICE_LIMIT = DEFAULT_MAX_RETURN_CHARS - PAGE_NOTE_CHARS;
 const LONG_LINE = 400;
 const MATCH_MARGIN = 120;
 const GREP_MS = 1_000;
@@ -47,6 +48,9 @@ function lineEnd(text: string, from: number, to: number): number {
 	const newline = text.lastIndexOf("\n", to);
 	return newline > from + (to - from) / 2 ? newline : wholeAt(text, to);
 }
+
+/** How long a page can be for a reply of `limit`. */
+export const pageOf = (limit: number): number => limit - PAGE_NOTE_CHARS;
 
 export const overviewOf = (limit: number): number => Math.min(limit, OVERVIEW_CHARS);
 
@@ -131,8 +135,6 @@ export class SpillStore {
 		const full = entry.whole;
 
 		const limit = Math.max(1, Math.min(finite(options.limit) ?? DEFAULT_SLICE_LIMIT, MAX_ALLOWED_RETURN_CHARS));
-		// All the rest is given as asked, since a script may work on it. A part is for reading, so it's no more than a reply shows.
-		const page = Math.min(limit, DEFAULT_SLICE_LIMIT);
 		if (options.grep) {
 			const pattern = options.grep;
 			let found: string[];
@@ -143,14 +145,13 @@ export class SpillStore {
 				return { ok: false, text: `grep "${pattern}" was still matching after ${GREP_MS / 1000}s. Use a simpler pattern` };
 			}
 			if (found.length === 0) return { ok: true, text: `(nothing matched "${options.grep}")` };
-			const matching = found.join("\n");
-			const { text, left } = clipText(matching, matching.length > limit ? page : limit);
+			const { text, left } = clipText(found.join("\n"), limit);
 			return { ok: true, text: left === undefined ? text : `${text}\n…[${left} matching. Use a narrower grep]` };
 		}
 
 		const offset = wholeAt(full, Math.max(0, Math.min(Math.floor(finite(options.offset) ?? 0), full.length)));
 		if (offset + limit >= full.length) return { ok: true, text: full.slice(offset) };
-		const end = lineEnd(full, offset, offset + page);
+		const end = lineEnd(full, offset, offset + limit);
 		return { ok: true, text: `${full.slice(offset, end)}\n…[characters ${offset + 1}-${end} of ${full.length}. Try {grep}; next page {offset:${end}}]` };
 	}
 

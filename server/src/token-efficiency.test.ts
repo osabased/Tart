@@ -474,7 +474,7 @@ describe("codeModeService token efficiency", () => {
 		assert.match(text, /…\[rows 1-\d+ of 150000\./);
 	});
 
-	it("gives a whole page of a clipped reply to a script that asks for more than one", async () => {
+	it("shows a whole page of a clipped reply when a script returns a longer one", async () => {
 		const { run } = serve(pluginTools, ok);
 		const held = defaultSpillStore.hold(Array.from({ length: 6_000 }, (_, i) => `row ${i}`).join("\n"));
 		const page = await run(`return await tart.out("${held}")`);
@@ -482,6 +482,14 @@ describe("codeModeService token efficiency", () => {
 		assert.equal(await run(`return await tart.out("${held}", { limit: 20000 })`), page);
 		const matches = await run(`return await tart.out("${held}", { grep: "row", limit: 20000 })`);
 		assert.ok(matches.length > 11_000 && !matches.includes("tart.out("));
+	});
+
+	it("gives a script that steps by the limit it asked for everything", async () => {
+		const { run } = serve(pluginTools, ok);
+		const text = "0123456789".repeat(5_000);
+		const held = defaultSpillStore.hold(text);
+		const code = `let all = ""; for (let offset = 0; offset < 50000; offset += 20000) all += (await tart.out("${held}", { offset, limit: 20000 })).text.split("\\n…[")[0]; return all.length`;
+		assert.equal(await run(code), "50000");
 	});
 
 	it("gives all of a reply that fits the limit asked for, for a script to work on", async () => {

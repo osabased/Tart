@@ -25,6 +25,8 @@ import {
 	MAX_ALLOWED_RETURN_CHARS,
 	SpillStore,
 	defaultSpillStore,
+	pageOf,
+	type ReadSpillOptions,
 } from "../spill.js";
 
 
@@ -289,7 +291,16 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 		const notes = new Set<string>();
 		/** What calls didn't do as asked, which their script may not have returned. */
 		const notices = new Map<string, string>();
+		/** What the script read with tart.out that is too long to show, by how it prints. */
+		const pages = new Map<string, ReadSpillOptions & { id: string }>();
 		const deadline = new Deadline(timeoutMs, limits);
+
+		/** What a script returned. One long page of a reply shows as a shorter page of that same reply. */
+		const showReturned = (returned: Returned): string => {
+			const page = pages.size > 0 && returned.printed.left !== undefined ? pages.get(returned.whole()) : undefined;
+			const read = page && spill.read(page.id, { ...page, limit: pageOf(maxReturnChars) });
+			return read?.ok ? renderReturn(read.text) : show(returned, maxReturnChars, () => returned.chars);
+		};
 
 		const route = async (base: string, args: Record<string, unknown>, limits: CallLimits, place?: string): Promise<InvokeResult> => {
 			if (base === "tart_help") {
@@ -304,6 +315,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				const { id, offset, limit, grep } = args as { id: string; offset?: number; limit?: number; grep?: string };
 				const read = spill.read(id, { offset, limit, grep });
 				if (!read.ok) throw new Error(read.text);
+				if (read.text.length > pageOf(maxReturnChars)) pages.set(renderReturn(read.text), { id, offset, grep });
 				return { kind: "reply", value: { text: read.text } };
 			}
 			if (base === "tart_places") return { value: (await readLive()).windows.open.map((window) => window.handle) };
@@ -450,7 +462,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 		}
 
 		const { returned } = execResult;
-		if (returned) sections.push(show(returned, maxReturnChars, () => returned.chars));
+		if (returned) sections.push(showReturned(returned));
 		else if (sections.length === 0) sections.push(renderUnreturned("no `return`; what each call gave"));
 		const images = execResult.images.map((index) => collectedImages[index]!);
 		const tip = tips.next(steps);
