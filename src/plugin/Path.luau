@@ -22,6 +22,16 @@ local function split(path: string): { string }
 	return if path == "" then {} else string.split(path, ".")
 end
 
+-- The path as it is written, then without its empty segments, which a stray dot leaves too ("Workspace.").
+local function readings(path: string): { { string } }
+	local exact = split(path)
+	local tidy: { string } = {}
+	for _, segment in exact do
+		if segment ~= "" then table.insert(tidy, segment) end
+	end
+	return if #tidy == #exact then { exact } else { exact, tidy }
+end
+
 -- The names from the service down. What to send where a path is read by something other than Resolve, since a dotted
 -- one can't tell a dot in a name from a step.
 function Path.Names(instance: Instance): { string }
@@ -49,8 +59,7 @@ local function descend(from: Instance, segments: { string }, at: number): (Insta
 	return nil, deepest, missing
 end
 
-function Path.Resolve(path: string): (Instance?, string?)
-	local segments = split(path)
+local function resolve(path: string, segments: { string }): (Instance?, string?)
 	local first: number = if segments[1] == "game" then 2 else 1
 	local start: Instance = game
 	-- Luau's own name for it.
@@ -71,6 +80,16 @@ function Path.Resolve(path: string): (Instance?, string?)
 	if inside then return inside, nil end
 	if stuck > missing then reached, missing = further, stuck end
 	return nil, `no instance at "{path}" -- "{segments[missing]}" isn't under {reached:GetFullName()}`
+end
+
+function Path.Resolve(path: string): (Instance?, string?)
+	local why: string? = nil
+	for _, segments in readings(path) do
+		local found: Instance?, problem: string? = resolve(path, segments)
+		if found then return found, nil end
+		why = problem
+	end
+	return nil, why
 end
 
 local function scriptsAt(from: Instance, segments: { string }, at: number, found: { Instance })
@@ -110,8 +129,10 @@ function Path.ResolveRunning(path: string): (Instance?, string?)
 	for original, copy in CLIENT_COPIES do
 		if not player or string.sub(plain, 1, #original + 1) ~= original .. "." then continue end
 		local container: Instance? = if copy == "Character" then player.Character else player:FindFirstChild(copy)
-		local found = if container then descend(container, split(string.sub(plain, #original + 2)), 1) else nil
-		if found then return found, nil end
+		for _, segments in readings(string.sub(plain, #original + 2)) do
+			local found = if container then descend(container, segments, 1) else nil
+			if found then return found, nil end
+		end
 		return nil, `this player has no copy of {path} in {copy}, and the original doesn't run`
 	end
 	return Path.Resolve(path)

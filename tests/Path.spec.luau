@@ -36,6 +36,22 @@ Spec["every full name resolves to its instance, dots in names included"] = funct
 	assert(Path.Resolve("workspace") and Path.Resolve("workspace").ClassName == "Workspace", "workspace is a global in Luau, so people write it")
 end
 
+Spec["a stray dot in a path is passed over, unless a name ends in it"] = function()
+	local Path, storage = resolver()
+	local workspace = storage.Parent:GetService("Workspace")
+	local house = make("House", workspace)
+	local brain = make("Brain", house, "Script")
+	for path, instance in { ["Workspace."] = workspace, ["Workspace.House."] = house, [".Workspace.House"] = house, ["Workspace..House"] = house, ["House..Brain."] = brain } :: any do
+		assert(Path.Resolve(path) == instance, path)
+		assert(Path.ResolveScript(path) == instance, path)
+	end
+	assert(Path.Resolve("game.").GetFullName() == "game")
+	local dotted = make("Brain.", house, "Script")
+	assert(Path.Resolve("House.Brain.") == dotted and Path.ResolveScript("House.Brain.") == dotted, "the name as it is written comes first")
+	local _, why = Path.Resolve("Workspace.Hut.")
+	assert(string.find(why, `"Hut" isn't under Workspace`, 1, true), why)
+end
+
 Spec["a path may leave out Workspace, and one that names nothing there says how far that got"] = function()
 	local Path, storage = resolver()
 	local door = make("Door.v2", make("House", storage.Parent:GetService("Workspace")))
