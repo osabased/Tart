@@ -305,6 +305,17 @@ describe("the sandbox's thread", () => {
 
 			await new Promise((resolve) => setTimeout(resolve, 20));
 			assert.equal((await start(early)).value, 1, "its thread is from before");
+
+			let beside: string | undefined;
+			await early.execute("await tart.query();", {
+				deadline: new Deadline(20_000),
+				invoke: async () => {
+					beside = (await start(early)).error;
+					return { value: null };
+				},
+			});
+			assert.match(beside!, outdated);
+			assert.equal((await start(early)).value, 1, "the refused one took its thread's place");
 		} finally {
 			rmSync(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
 		}

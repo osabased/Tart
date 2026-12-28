@@ -212,7 +212,7 @@ class SandboxThread {
 }
 
 export class QuickJsExecutor implements CodeExecutor {
-	private readonly idle: SandboxThread[] = [];
+	private idle: SandboxThread[] = [];
 	private readonly patience: typeof PATIENCE;
 	private letsGo: NodeJS.Timeout | undefined;
 
@@ -225,9 +225,17 @@ export class QuickJsExecutor implements CodeExecutor {
 		return this.idle.filter(({ alive }) => alive).length;
 	}
 
+	private keep(thread: SandboxThread): void {
+		// One can die while it waits, and would take the place of a live one.
+		this.idle = this.idle.filter(({ alive }) => alive);
+		if (!thread.alive) return;
+		if (this.idle.length < MAX_IDLE) this.idle.push(thread);
+		else thread.stop("not needed");
+	}
+
 	/** Readies a thread ahead of the next script, which would otherwise wait for it to start. */
 	private keepReady(): void {
-		if (this.ready === 0) this.idle.push(new SandboxThread(this.patience));
+		if (this.ready === 0 && workerFits()) this.keep(new SandboxThread(this.patience));
 		clearTimeout(this.letsGo);
 		this.letsGo = setTimeout(() => {
 			// After an update no other could be started, and this session would be cut off.
@@ -243,8 +251,7 @@ export class QuickJsExecutor implements CodeExecutor {
 		try {
 			return await thread.run(code, options);
 		} finally {
-			if (this.idle.length < MAX_IDLE) this.idle.push(thread);
-			else thread.stop("not needed");
+			this.keep(thread);
 			this.keepReady();
 		}
 	}
