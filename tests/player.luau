@@ -65,7 +65,7 @@ roblox.implementMethod("Model", "GetBoundingBox", function(model: any): (any, an
 	local part = model:FindFirstChildWhichIsA("BasePart", true)
 	return part.CFrame, part.Size
 end)
-roblox.implementMethod("Model", "GetPivot", function(model: any): any return model.PrimaryPart.CFrame end)
+roblox.implementMethod("Model", "GetPivot", function(model: any): any return (model.PrimaryPart or model:FindFirstChildWhichIsA("BasePart", true)).CFrame end)
 for _, name in { "PromptButtonHoldBegan", "PromptButtonHoldEnded", "PromptHidden", "PromptShown", "Triggered" } do
 	hasSignal("ProximityPrompt", name)
 end

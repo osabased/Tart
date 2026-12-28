@@ -2,6 +2,8 @@
 
 local Roblox: any = require("@lune/roblox")
 local loadPlugin = require("./loadPlugin")
+-- For the box and the pivot of a Model, which it gives Lune.
+require("./player")
 
 local Instance = Roblox.Instance
 
@@ -15,6 +17,9 @@ local PROPERTIES = {
 	BrickColorValue = { { Name = "Value" } },
 	Model = { { Name = "PrimaryPart" } },
 	StringValue = { { Name = "Value" } },
+	NumberValue = { { Name = "Value" } },
+	MeshPart = { { Name = "Anchored", Permits = { Write = 0 } }, { Name = "Color" }, { Name = "MeshId", Permits = {} }, { Name = "CurrentPhysicalProperties", Permits = {} } },
+	Frame = { { Name = "Size" } },
 }
 local modified: { [any]: { [string]: boolean } } = {}
 Roblox.implementMethod("Instance", "IsPropertyModified", function(self: any, name: string): boolean
@@ -153,9 +158,90 @@ Spec["Tree goes as deep as is short enough to read, and says how much it left ou
 		make("Folder", `Person{index}`, crowd)
 	end
 	local text = Tree(crowd)
-	local listed = #string.split(text, "\n") - 2
-	assert(#text < 10_000 and listed > 200, `{#text} characters`)
-	assert(string.find(text, `{2000 - listed} more not listed`, 1, true), string.sub(text, -100))
+	assert(#string.split(text, "\n") == 201, `{#string.split(text, "\n")} lines`)
+	assert(string.find(text, "1801 more not listed", 1, true), string.sub(text, -100))
+	assert(#string.split(Tree(crowd, 1), "\n") == 2001, "a depth that was asked for is given")
+	assert(#string.split(Tree(crowd:GetChildren()), "\n") == 201, "a list has no limit")
+end
+
+Spec["Tree keeps to its characters, whatever takes them"] = function()
+	local place: any = Instance.new("DataModel")
+	local shelf = make("Folder", "Shelf", place:GetService("Workspace"))
+	for index = 1, 3 do
+		local book = make("Folder", `Book{index}\nof 3`, shelf)
+		for page = 1, 60 * index do
+			book:SetAttribute(`Book{index}Page{page}`, string.rep("é", 60))
+		end
+	end
+	local Tree = load(place)
+	local text = Tree(shelf)
+	local lines = string.split(text, "\n")
+	assert(#text < 9_300 and #lines == 3 , `{#text} characters, {#lines} lines`)
+	assert(string.find(lines[2], "^ Book1\\nof 3 @Book1Page1=") and string.find(lines[3], "^%-%- 2 more not listed"), string.sub(lines[2], 1, 40))
+	local alone = Tree(shelf:GetChildren()[3])
+	assert(#alone < 9_100 and utf8.len(alone) and string.find(alone, "…%(%+%d+%)$"), `{#alone} characters`)
+end
+
+Spec["Tree says of each what it lacks or has otherwise, also past those it compared and of another class"] = function()
+	local place: any = Instance.new("DataModel")
+	local wall = make("Folder", "Wall", place:GetService("Workspace"))
+	for index = 1, 400 do
+		local brick = make("Part", "Brick", wall, { Anchored = true, Size = Roblox.Vector3.one, CFrame = Roblox.CFrame.new() })
+		if index ~= 350 then
+			brick:AddTag("Live")
+			brick:SetAttribute("Price", 5)
+		end
+	end
+	make("MeshPart", "Vase", wall, { MeshId = "rbxassetid://7", CurrentPhysicalProperties = Roblox.PhysicalProperties.new(1, 1, 1), Size = Roblox.Vector3.one, CFrame = Roblox.CFrame.new() })
+	-- A child by the name of the property is not its value.
+	make("Folder", "Anchored", make("Folder", "Box", wall))
+	expect(
+		load(place)(wall, 1),
+		"Wall (Folder), each a Part with size 1,1,1 Anchored=true @Price=5 #Live unless it says otherwise:\n Brick at 0,0,0 x349\n Brick at 0,0,0 no #Live no @Price\n Brick at 0,0,0 x50\n Vase (MeshPart) at 0,0,0 size 1,1,1 MeshId=\"rbxassetid://7\" Anchored=false\n Box (Folder) +1 inside\n-- 1 more not listed: Tree(one of these), or Tree(root, depth) for all down to a depth"
+	)
+end
+
+Spec["Tree gives a size that was set in pixels beside siblings that share a worked out one"] = function()
+	local place: any = Instance.new("DataModel")
+	local bar = make("Folder", "Bar", place:GetService("Workspace"))
+	for index = 1, 4 do
+		local slot = make("Frame", `Slot{index}`, bar, { Size = if index == 4 then Roblox.UDim2.fromOffset(50, 20) else Roblox.UDim2.fromScale(0.5, 1) })
+		slot.AbsoluteSize, slot.AbsolutePosition = Roblox.Vector2.new(if index == 4 then 50 else 100, 20), Roblox.Vector2.zero
+	end
+	expect(load(place)(bar), "Bar (Folder), each a Frame with size 100,20 px Size={0.5,0},{1,0} unless it says otherwise:\n Slot1 at 0,0\n Slot2 at 0,0\n Slot3 at 0,0\n Slot4 at 0,0 Size={0,50},{0,20} size 50,20 px")
+end
+
+Spec["Tree writes a number so that it is right"] = function()
+	local place: any = Instance.new("DataModel")
+	local Tree = load(place)
+	for text, value in { ["0.0004"] = 0.0004, ["0.1"] = 0.10000000149011612, ["12345678901"] = 12345678901, ["1234567.891"] = 1234567.891, ["-7"] = -7, ["1e+300"] = 1e300, inf = math.huge, nan = 0 / 0, ["0"] = -0 } do
+		expect(Tree(make("NumberValue", "Rate", nil, { Value = value })), `Rate (NumberValue) Value={text}`)
+	end
+end
+
+Spec["Tree raises an error for nil, which is not the whole place"] = function()
+	local Tree = load(Instance.new("DataModel"))
+	for _, arguments in { { n = 1 }, { n = 2, [2] = 3 } } :: { any } do
+		local ok, problem = pcall(Tree, table.unpack(arguments, 1, arguments.n))
+		assert(not ok and string.find(problem, "given nil", 1, true), problem)
+	end
+	assert(pcall(Tree), "nothing at all is the whole place")
+end
+
+Spec["Tree says when a script's lines can't be read, and where a model's pivot is"] = function()
+	local place: any = Instance.new("DataModel")
+	local tool = make("Model", "Tool", place:GetService("Workspace"))
+	make("Part", "Blade", tool, { CFrame = Roblox.CFrame.new(1, 5, 0), Size = Roblox.Vector3.one })
+	tool.PrimaryPart = make("Part", "Grip", tool, { CFrame = Roblox.CFrame.new(1, 0, 0), Size = Roblox.Vector3.one })
+	expect(string.split(load(place)(tool), "\n")[1], "Tool (Model) at 1,5,0 pivot 1,0,0 size 1,1,1")
+	tool.PrimaryPart.CFrame = Roblox.CFrame.new(1, 5.0001, 0)
+	expect(string.split(load(place)(tool), "\n")[1], "Tool (Model) at 1,5,0 size 1,1,1")
+
+	local closed = loadPlugin("Lib/Tree", {
+		modules = { Query = { LinesOf = function() error("no readable source") end }, Scope = { Breathe = function() end } },
+		globals = { game = place, typeof = Roblox.typeof or typeof },
+	})
+	expect(closed(make("ModuleScript", "Vault", place:GetService("Workspace"))), "Vault (ModuleScript) lines unreadable")
 end
 
 return Spec

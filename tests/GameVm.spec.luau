@@ -69,6 +69,15 @@ Spec["a game snippet has every helper the plugin has"] = function()
 	assert(#inGame > 15 and table.concat(inGame, " ") == table.concat(inPlugin, " "), table.concat(inGame, " "))
 end
 
+Spec["Tree is told a nil from no argument in every VM, by either name"] = function()
+	local world = fakePlaytest()
+	for _, vm in { "game", "plugin" } do
+		for _, code in { "return Tree(nil)", "return tart.Tree(nil)" } do
+			expectContains(world.tool("RunLuau", { code = code, vm = vm }).content[1].text, "given nil")
+		end
+	end
+end
+
 Spec["what only the plugin may do is forwarded"] = function()
 	local world = fakePlaytest()
 	world.module("Shop", SHOP)

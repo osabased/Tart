@@ -11,6 +11,8 @@ local MAX_LINES = 200
 local MAX_CHARACTERS = 9_000
 local MAX_TEXT = 80
 local MAX_DEPTH = 50
+-- In studs, and in the length of a turned unit vector.
+local ROUNDING = 0.002
 -- As many of an instance's children as are compared for what they share.
 local MAX_COMPARED = 300
 -- Fifty thousand parts that are all the same make one line, and half a minute of reading.
@@ -29,6 +31,8 @@ local SAID: { [string]: boolean } = {
 	-- Off on all that Roblox itself puts in a running game.
 	Archivable = true,
 }
+-- Set in Studio, though no script can write them.
+local SET_IN_STUDIO: { [string]: boolean } = { MeshContent = true, MeshId = true }
 local SAID_OF_PART: { [string]: boolean } = { Position = true, Orientation = true, Rotation = true, Size = true, CFrame = true }
 
 -- Each says the same as the other, which is the one to set it by.
@@ -57,6 +61,8 @@ local function settable(instance: any): Settable
 			if SAID[name] or (isPart and SAID_OF_PART[name]) or (name == "CFrame" and has.Position) or has[string.match(name, "^World(.+)") or ""] or (name == "Transparency" and has.BackgroundTransparency) then continue end
 			if has[`{name}3`] or (name == "BrickColor" and has.Color) then continue end
 			if string.find(name, "^%l") or string.find(name, "Surface$") or string.find(name, " ", 1, true) then continue end
+			-- What the engine works out, like TextBounds, counts as modified too.
+			if property.Permits and not property.Permits.Write and not SET_IN_STUDIO[name] then continue end
 			if display and display.DeprecationMessage and display.DeprecationMessage ~= "" then continue end
 			table.insert(names, name)
 		end
@@ -77,6 +83,14 @@ local function number(value: number): string
 	return if text == "-0" then "0" else text
 end
 
+-- Six digits, or as many as leave three decimals.
+local function exact(value: number): string
+	if value == math.floor(value) then return if math.abs(value) < 2 ^ 53 then string.format("%.0f", value + 0) else tostring(value) end
+	if value ~= value then return "nan" end
+	local digits: number = math.max(6, math.ceil(math.log10(math.abs(value))) + 3)
+	return string.format(`%.{digits}g`, value)
+end
+
 local function join(...: number): string
 	local parts: { string } = {}
 	for _, value in { ... } do
@@ -86,7 +100,7 @@ local function join(...: number): string
 end
 
 local WRITTEN: { [string]: (any) -> string? } = {
-	number = number,
+	number = exact,
 	Vector3 = function(v): string return join(v.X, v.Y, v.Z) end,
 	Vector2 = function(v): string return join(v.X, v.Y) end,
 	UDim = function(u): string return `\{{join(u.Scale, u.Offset)}}` end,
@@ -103,24 +117,27 @@ local WRITTEN: { [string]: (any) -> string? } = {
 	["nil"] = function(): string? return nil end,
 }
 
+local function cut(text: string, limit: number): string
+	if #text <= limit then return text end
+	while string.find(string.sub(text, limit + 1, limit + 1), "[\128-\191]") do
+		limit -= 1
+	end
+	return `{string.sub(text, 1, limit)}…(+{#text - limit})`
+end
+
 local function written(value: any): string?
 	local write = WRITTEN[typeof(value)]
 	if write then return write(value) end
 	local text: string = tostring(value)
 	if not utf8.len(text) then return `<{#text} bytes>` end
-	if #text > MAX_TEXT then
-		local cut: number = MAX_TEXT
-		while string.find(string.sub(text, cut + 1, cut + 1), "[\128-\191]") do
-			cut -= 1
-		end
-		text = `{string.sub(text, 1, cut)}…(+{#text - cut})`
-	end
+	text = cut(text, MAX_TEXT)
 	return if type(value) == "string" then `"{string.gsub(text, "\n", "\\n")}"` else text
 end
 
 -- What one instance is, before it is known what it shares with those beside it.
 type Fact = { key: string, text: string }
-type Reading = { instance: any, name: string, class: string, place: string?, facts: { Fact } }
+-- `size` is there also when a Size in the facts says it already.
+type Reading = { instance: any, name: string, class: string, place: string?, size: string?, facts: { Fact } }
 -- What most children of one instance have in common, which is said once above them.
 type Shared = { class: string, facts: { [string]: string }, text: string }
 
@@ -128,30 +145,35 @@ type Shared = { class: string, facts: { [string]: string }, text: string }
 local OWN_WINDOWS: { [string]: boolean } = { BubbleChat = true, Chat = true, Freecam = true }
 
 local function word(fact: Fact): string
-	return if fact.key == "size" then (if fact.text == "none" then "no size" else `size {fact.text}`) elseif string.sub(fact.key, 1, 1) == "#" then fact.key else `{fact.key}={fact.text}`
+	return if fact.key == "size" then `size {fact.text}` elseif string.sub(fact.key, 1, 1) == "#" then fact.key else `{fact.key}={fact.text}`
 end
 
-local function at(frame: CFrame): string
-	local place: string = `at {written(frame)}`
-	return (string.gsub(place, " rot 0,0,0$", ""))
+local function frameOf(frame: CFrame): string
+	return (string.gsub(written(frame) :: string, " rot 0,0,0$", ""))
 end
 
--- Where it is, and how big.
-local function placed(instance: any): (string?, string?)
+local function isApart(a: CFrame, b: CFrame): boolean
+	return (a.Position - b.Position).Magnitude > ROUNDING or (a.RightVector - b.RightVector).Magnitude > ROUNDING or (a.UpVector - b.UpVector).Magnitude > ROUNDING
+end
+
+-- Where it is, how big, and whether its Size says that already.
+local function placed(instance: any): (string?, string?, boolean?)
 	if instance:IsA("BasePart") then
-		return at(instance.CFrame), written(instance.Size)
+		return `at {frameOf(instance.CFrame)}`, written(instance.Size)
 	elseif instance:IsA("Model") and not instance:IsA("WorldRoot") then
 		local frame: CFrame, size: Vector3 = instance:GetBoundingBox()
 		if size.Magnitude == 0 then return nil, nil end
-		return at(frame), written(size)
+		local pivot: CFrame = instance:GetPivot()
+		return `at {frameOf(frame)}{if isApart(frame, pivot) then ` pivot {frameOf(pivot)}` else ""}`, written(size)
 	elseif instance:IsA("GuiObject") then
 		-- One in no screen has no place on it yet, and a Size in pixels alone is listed as what was set.
 		local size: Vector2, wanted: UDim2 = instance.AbsoluteSize, instance.Size
 		if size.X == 0 and size.Y == 0 then return nil, nil end
 		local isAsSet: boolean = wanted.X.Scale == 0 and wanted.Y.Scale == 0 and wanted.X.Offset == size.X and wanted.Y.Offset == size.Y
-		return `at {written(instance.AbsolutePosition)}`, if isAsSet then nil else `{written(size)} px`
+		return `at {written(instance.AbsolutePosition)}`, `{written(size)} px`, isAsSet
 	elseif instance:IsA("LuaSourceContainer") then
-		return `{Query.LinesOf(instance)} lines`, nil
+		local isRead: boolean, count: any = pcall(Query.LinesOf, instance)
+		return if isRead then `{count} lines` else "lines unreadable"
 	end
 	return nil, nil
 end
@@ -177,8 +199,9 @@ end
 
 local function read(instance: any): Reading
 	local facts: { Fact } = {}
-	local isPlaced: boolean, place: any, size: any = pcall(placed, instance)
-	if isPlaced and size then table.insert(facts, { key = "size", text = size }) end
+	local isPlaced: boolean, place: any, size: any, isSaid: any = pcall(placed, instance)
+	if not isPlaced then place, size = nil, nil end
+	if size and not isSaid then table.insert(facts, { key = "size", text = size }) end
 	local own: Settable = settable(instance)
 	for _, name in own.names do
 		-- Some can be listed and not read.
@@ -195,7 +218,7 @@ local function read(instance: any): Reading
 	for _, tag in instance:GetTags() do
 		table.insert(facts, { key = `#{tag}`, text = "" })
 	end
-	return { instance = instance, name = instance.Name, class = instance.ClassName, place = if isPlaced then place else nil, facts = facts }
+	return { instance = instance, name = instance.Name, class = instance.ClassName, place = place, size = size, facts = facts }
 end
 
 -- The one that comes most often, and how often.
@@ -238,27 +261,35 @@ local function shared(readings: { Reading }): Shared?
 	return { class = class, facts = facts, text = if #words == 0 then `, each a {class}:` else `, each a {class} with {table.concat(words, " ")} unless it says otherwise:` }
 end
 
+-- What it has of a fact that it doesn't list, or nil without it.
+local function unlistedFact(reading: Reading, key: string): string?
+	if key == "size" then return reading.size end
+	if not table.find(settable(reading.instance).names, key) then return nil end
+	local isRead: boolean, text: any = pcall(valueOf, reading.instance, key)
+	return if isRead then text or "none" else "unreadable"
+end
+
 local function describe(reading: Reading, among: Shared?): string
 	local isMember: boolean = among ~= nil and among.class == reading.class
+	local common: { [string]: string } = if among then among.facts else {}
 	local words: { string } = { if isMember or (not among and reading.name == reading.class) then reading.name else `{reading.name} ({reading.class})` }
 	if reading.place then table.insert(words, reading.place) end
 	local said: { [string]: boolean } = {}
 	for _, fact in reading.facts do
 		said[fact.key] = true
-		if not isMember or (among :: Shared).facts[fact.key] ~= fact.text then table.insert(words, word(fact)) end
+		if not isMember or common[fact.key] ~= fact.text then table.insert(words, word(fact)) end
 	end
-	if isMember then
-		local missing: { string } = {}
-		for key in (among :: Shared).facts do
-			if not said[key] then table.insert(missing, key) end
-		end
-		table.sort(missing)
-		-- What a rule styles is not a property of the rule, and a size is worked out.
-		local isListed: boolean = not reading.instance:IsA("StyleRule")
-		for _, key in missing do
-			local isRead: boolean, text: any = false, nil
-			if isListed and key ~= "size" then isRead, text = pcall(valueOf, reading.instance, key) end
-			table.insert(words, word({ key = key, text = if isRead and text then text else "none" }))
+	local missing: { string } = {}
+	for key in common do
+		if not said[key] then table.insert(missing, key) end
+	end
+	table.sort(missing)
+	for _, key in missing do
+		local text: string? = unlistedFact(reading, key)
+		if text and text ~= common[key] then
+			table.insert(words, word({ key = key, text = text }))
+		elseif not text and isMember then
+			table.insert(words, `no {key}`)
 		end
 	end
 	return table.concat(words, " ")
@@ -305,24 +336,32 @@ local function list(roots: { Instance }, depth: number, room: number, known: { [
 	end
 
 	local lines: { string } = {}
-	local length: number, unlisted: number, isCut = 0, 0, false
+	local length: number, unlisted: number, isFull = 0, 0, false
 	local last: string?, times: number = nil, 1
 
-	local function put(line: string, canRepeat: boolean)
+	-- Whether there was room for it. The first line always has some.
+	local function put(line: string, canRepeat: boolean): boolean
+		line = string.gsub(line, "\n", "\\n")
 		if canRepeat and line == last then
 			times += 1
+			length += #`{line} x{times}` - #lines[#lines]
 			lines[#lines] = `{line} x{times}`
-			return
+			return true
+		end
+		if #lines == 0 then
+			line = if isWhole then line else cut(line, room)
+		elseif not isWhole and (#lines >= MAX_LINES or length + #line + 1 > room) then
+			isFull = true
+			return false
 		end
 		last, times = if canRepeat then line else nil, 1
 		length += #line + 1
 		table.insert(lines, line)
+		return true
 	end
 
 	local function walk(instance: Instance, level: number, among: Shared?)
-		local isFull: boolean = length > room
 		if isFull or (not isWhole and reads >= MAX_READ and not known[instance]) then
-			isCut = isCut or isFull
 			unlisted += 1 + #instance:GetDescendants()
 			return
 		end
@@ -330,8 +369,7 @@ local function list(roots: { Instance }, depth: number, room: number, known: { [
 		local line: string = string.rep(" ", level) .. describe(readingOf(instance), among)
 		local count: number = if level >= depth or #children == 0 then #instance:GetDescendants() else 0
 		if count > 0 then
-			unlisted += count
-			put(`{line} +{count} inside`, true)
+			unlisted += count + if put(`{line} +{count} inside`, true) then 0 else 1
 			return
 		end
 		local readings: { Reading } = {}
@@ -339,7 +377,10 @@ local function list(roots: { Instance }, depth: number, room: number, known: { [
 			readings[index] = readingOf(children[index])
 		end
 		local common: Shared? = shared(readings)
-		put(if common then line .. common.text else line, #children == 0)
+		if not put(if common then line .. common.text else line, #children == 0) then
+			unlisted += 1 + #instance:GetDescendants()
+			return
+		end
 		for _, child in children do
 			walk(child, level + 1, common)
 		end
@@ -347,12 +388,15 @@ local function list(roots: { Instance }, depth: number, room: number, known: { [
 	for _, root in roots do
 		walk(root, 0)
 	end
-	return table.concat(lines, "\n"), unlisted, isCut
+	return table.concat(lines, "\n"), unlisted, isFull
 end
 
 -- `root` is an Instance or several, or nothing for the place. Without a depth it goes as deep as is short enough to read.
-return function(root: (Instance | { Instance })?, depth: number?): string
-	local roots: { Instance } = if root == nil or root == game then Query.Services() elseif typeof(root) == "Instance" then { root :: Instance } else root :: any
+return function(...: any): string
+	local root: any, depth: number? = ...
+	-- What FindFirstChild gives when there is no such child, and not a wish for the whole place.
+	if root == nil and select("#", ...) > 0 then error("tart.Tree was given nil, not an Instance. Tree() or Tree(game) lists the whole place", 2) end
+	local roots: { Instance } = if root == nil or root == game then Query.Services() elseif typeof(root) == "Instance" then { root } else root
 	if type(roots) ~= "table" then error(`tart.Tree takes an Instance, or a list of them, not {typeof(root)}`, 2) end
 	local text: string, unlisted: number, isCut: boolean
 	local known: { [Instance]: Reading } = {}
