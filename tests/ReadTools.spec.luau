@@ -281,6 +281,12 @@ Spec["search_scripts gives the few small scripts that match whole, and of more o
 		search({ query = "Cod", maxResults = 2 }),
 		"ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)\n1: return { 'Cod' }\nReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)\n1: local x = 1 -- Cod\n-- 2 of 1001 lines; narrow the query or the root"
 	)
+	local text: string = search({ query = "Cod" })
+	assert(string.find(text, "=== ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)\nreturn { 'Cod' }\nReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)\n1: local x = 1 -- Cod\n", 1, true), "a large script cut the small one")
+	for index = 1, 4 do
+		make("ModuleScript", `Long{index}`, place.game:FindFirstChild("Shared", true)).Source = string.rep("-- line\n", 100) .. "return 'Bass'"
+	end
+	assert(not string.find(search({ query = "Bass" }), "===", 1, true), "four scripts of 813 characters are more than a few small ones")
 end
 
 Spec["search_scripts reads what the editor holds, and of the scripts it names only those"] = function()
@@ -366,6 +372,7 @@ Spec["search_scripts takes a query the way that finds something, and says which 
 		["ten = '10%'"] = "-- found as plain text\n=== ReplicatedStorage.Shared.Pricing",
 		["sell("] = "-- found as plain text\n=== ServerScriptService.Shop",
 		["shop.SELL"] = "-- found as plain text in any case\n=== ServerScriptService.Shop",
+		["nothing|shop.SELL"] = "-- found as plain text in any case\n=== ServerScriptService.Shop",
 		["Shop%.sell|'10%'"] = "-- found either side of |\n=== ServerScriptService.Shop",
 		["return 1\nend"] = "=== ServerScriptService.Shop",
 		["gems"] = "no script under the place matched",

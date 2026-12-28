@@ -162,27 +162,35 @@ local function plainFinder(wanted: string): Finder
 	end
 end
 
+-- Any of them, wherever the first is.
+local function anyOf(each: { Finder }): Finder
+	return function(text: string): number?
+		local first: number? = nil
+		for _, find in each do
+			local at = find(text)
+			if at and (not first or at < first) then first = at end
+		end
+		return first
+	end
+end
+
 -- The ways to take a query, from the most exact. The first that finds something is the one meant.
 local function readings(query: string): { { find: Finder, note: string? } }
 	local ways: { { find: Finder, note: string? } } = {}
 	local exact = patternFinder(query)
 	if exact then table.insert(ways, { find = exact }) end
+	local lower: Finder = plainFinder(string.lower(query))
 	if string.find(query, "|", 1, true) then
-		local each: { Finder } = {}
+		local each: { Finder }, lowered: { Finder } = {}, {}
 		for _, part in string.split(query, "|") do
-			if part ~= "" then table.insert(each, patternFinder(part) or plainFinder(part)) end
+			if part == "" then continue end
+			table.insert(each, patternFinder(part) or plainFinder(part))
+			table.insert(lowered, plainFinder(string.lower(part)))
 		end
-		table.insert(ways, { note = "either side of |", find = function(text: string): number?
-			local first: number? = nil
-			for _, find in each do
-				local at = find(text)
-				if at and (not first or at < first) then first = at end
-			end
-			return first
-		end })
+		table.insert(ways, { note = "either side of |", find = anyOf(each) })
+		lower = anyOf(lowered)
 	end
 	table.insert(ways, { find = plainFinder(query), note = "as plain text" })
-	local lower = plainFinder(string.lower(query))
 	table.insert(ways, { note = "as plain text in any case", find = function(text: string): number?
 		return lower(string.lower(text))
 	end })
@@ -450,9 +458,17 @@ function Tool.Run(arguments: Arguments): Result
 		showSizes(matching, out)
 		return answer()
 	end
-	if not arguments.contextLines and not arguments.maxResults and totalOf(matching) <= FOUND_WHOLE_CHARS then
-		showWhole(matching, out)
-		return answer()
+	if not arguments.contextLines and not arguments.maxResults then
+		-- One large script that matches too is no reason to cut the small ones.
+		local small: { Read }, large: { Read } = {}, {}
+		for _, read in matching do
+			table.insert(if #read.source > FOUND_WHOLE_CHARS then large else small, read)
+		end
+		if totalOf(small) <= FOUND_WHOLE_CHARS then
+			showWhole(small, out)
+			matching = large
+		end
+		if #matching == 0 then return answer() end
 	end
 	local context: number = math.clamp(arguments.contextLines or 0, 0, MAX_CONTEXT)
 	local limit: number = math.clamp(arguments.maxResults or DEFAULT_MAX_RESULTS, 1, HARD_MAX_RESULTS)

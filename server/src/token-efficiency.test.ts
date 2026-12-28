@@ -455,6 +455,13 @@ describe("codeModeService token efficiency", () => {
 		assert.match(text, /…\[rows 1-\d+ of 150000\./);
 	});
 
+	it("takes several words to search for as a list", async () => {
+		const { run, calls } = serve(pluginTools, ok);
+		await run("return tart.search_scripts({ query: ['Coins', 'Gems'] })");
+		assert.deepEqual(calls.at(-1)?.args.query, "Coins|Gems");
+		for (const query of ["['Coins', 2]", "['Coins', '']", "[]"]) assert.match(await run(`return tart.search_scripts({ query: ${query} })`), /can't take query/);
+	});
+
 	it("names the next step when Studio isn't in the state a call needs", async () => {
 		const failWith = (text: string) => serve(pluginTools, () => ({ content: [{ type: "text", text }], isError: true })).run("return tart.get_tree({});");
 		assert.match(await failWith("Playtest started. But client 1 hasn't connected, so calls may fail."), /tart\.playtest\(\{action:"status"\}\)/);

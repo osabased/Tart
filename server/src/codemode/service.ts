@@ -334,6 +334,8 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 			}
 
 			const tool = resolveTool(target, base, await readLive());
+			// What it means is plain, and a refusal costs a call.
+			if (base === "search_scripts" && Array.isArray(args.query) && args.query.length > 0 && args.query.every((word) => typeof word === "string" && word !== "")) args = { ...args, query: args.query.join("|") };
 			const problem = findArgumentProblem(tool, withoutServerParams(args));
 			const signature = () => signatureOf({ ...tool, name: base });
 			if (problem) throw new Error(`tart.${base} ${problem}. Use ${signature()}`);
