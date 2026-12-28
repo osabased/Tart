@@ -69,6 +69,9 @@ process.stdin.on("end", () => process.exit(0));
 
 const ISLAND = { id: "id-island", name: "Island (placeId: 42)", placeId: 42 };
 const LOCAL = { id: "id-local", name: "arena.rbxl" };
+// As Roblox's server lists them in agent-bench/records/four-way-full.
+const SILENT = { id: "id-silent", name: null, responsive: false };
+const EMPTY = { id: "id-empty", mode: "Unavailable", name: null, state: "Place is not open" };
 const islandWindow = { handle: "Island_1a2b", name: "Island", placeId: "42", prefix: "" };
 
 /** What only the server here has, for what a call can meet. */
@@ -153,6 +156,24 @@ describe("Roblox's own tools", () => {
 		const copy = await setUp({ studios: [{ id: "id-copy", name: "Island.rbxl" }] }).run("return tart.roblox.save_place()");
 		assert.match(copy.text, /none of them is Island/, "a local file that is called like the published place");
 		assert.match((await setUp({ studios: [] }).run("return tart.roblox.save_place()")).text, /Enable Studio as MCP server/);
+	});
+
+	it("never take a window that did not answer or has no place open for another, and name its id", async () => {
+		const arena = { handle: "arena_9f00", name: "arena", placeId: "file-arena-0a", prefix: "" };
+		const save = async (options: Options) => (await setUp(options).run("return tart.roblox.save_place()")).text;
+		assert.match(await save({ windows: [arena], studios: [SILENT, SILENT, EMPTY, LOCAL] }), /id-local/);
+		assert.match(await save({ windows: [], studios: [EMPTY, LOCAL] }), /"studio_id":"id-local"/);
+		assert.match(await save({ windows: [arena], studios: [SILENT, EMPTY, ISLAND] }), /none of them is arena\. 1 of them did not answer, so it may be that one\. Pass one's id as studio_id: \(did not answer\) = id-silent; \(no place open\) = id-empty; Island/);
+		assert.match(await save({ windows: [], studios: [SILENT, LOCAL] }), /may not be the one that answered.*studio_id: \(did not answer\) = id-silent/);
+		assert.match(await save({ windows: [], studios: [SILENT] }), /none of them is known to have a place open/);
+	});
+
+	it("refuse where Tart knows more windows of that name than Roblox's server names", async () => {
+		const [one, other] = ["arena_9f00", "arena_77aa"].map((handle) => ({ handle, name: "arena", placeId: `file-${handle}`, prefix: "" }));
+		const save = async (studios: object[], windows = [one!, other!]) => (await setUp({ windows, studios }).run('return tart.place("arena_9f00").roblox.save_place()')).text;
+		assert.match(await save([SILENT, LOCAL]), /2 that Tart knows are called arena\. 1 of them did not answer.*studio_id: .*arena\.rbxl = id-local/);
+		assert.match(await save([LOCAL]), /2 that Tart knows are called arena\. Pass/);
+		assert.match(await save([ISLAND, LOCAL], [one!, { ...islandWindow, name: "arena" }]), /"studio_id":"id-local"/, "a published place is told apart by its id");
 	});
 
 	it("go to no other window once the one their chat opened is gone", async () => {

@@ -363,7 +363,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				// Not every tool is for a window, and which are is known only once the server runs.
 				window = (err as Error).message;
 			}
-			const reply = await callTool("roblox", "roblox", { ...args, window }, limits);
+			const reply = await callTool("roblox", "roblox", { ...args, window, windows: [...open, ...returning.filter(({ until }) => until > Date.now())] }, limits);
 			// One that was refused ran nowhere.
 			if (note) notes.add(note);
 			return reply;

@@ -41,13 +41,19 @@ export interface RobloxCall {
 	help?: string;
 	full?: boolean;
 	/** The window it is for, as Tart knows it, or why there is none. Left out, the only one there is. */
-	window?: Pick<OpenWindow, "name" | "placeId"> | string;
+	window?: Place | string;
+	/** All that are connected to Tart. */
+	windows?: Place[];
 }
+
+type Place = Pick<OpenWindow, "name" | "placeId">;
 
 interface RobloxStudio {
 	id: string;
-	name: string;
+	/** Null for one that doesn't answer, or has no place open. */
+	name: string | null;
 	placeId?: number;
+	mode?: string;
 }
 
 interface Running {
@@ -100,9 +106,12 @@ export interface RobloxOptions {
 const bareName = (name: string) => name.replace(/ \(placeId: \d+\)$/, "").replace(/\.rbxlx?$/, "");
 
 /** Only where neither is published does the name tell: a local file may be called like a published place. */
-function isSame(studio: RobloxStudio, { name, placeId }: Pick<OpenWindow, "name" | "placeId">): boolean {
-	return studio.placeId || /^\d+$/.test(placeId) ? String(studio.placeId) === placeId : bareName(studio.name) === bareName(name);
+function isSame(a: Place, b: Place): boolean {
+	return [a, b].some(({ placeId }) => /^\d+$/.test(placeId)) ? a.placeId === b.placeId : bareName(a.name) === bareName(b.name);
 }
+
+const placeIn = ({ name, placeId }: RobloxStudio): Place | undefined => (name ? { name, placeId: placeId ? String(placeId) : "" } : undefined);
+const hasNoPlace = ({ name, mode }: RobloxStudio) => !name && mode === "Unavailable";
 
 /**
  * Roblox's own MCP server, for what only it can do: save the place, search and insert assets, generate them, record
@@ -146,7 +155,7 @@ export class RobloxTools {
 		await running?.then(({ client }) => client.close()).catch(() => {});
 	}
 
-	private async answer({ tool: name, args = {}, help, full, window }: RobloxCall, onProgress?: (update: ProgressUpdate) => void, signal?: AbortSignal): Promise<CallToolResult> {
+	private async answer({ tool: name, args = {}, help, full, window, windows }: RobloxCall, onProgress?: (update: ProgressUpdate) => void, signal?: AbortSignal): Promise<CallToolResult> {
 		const { client, tools } = await (signal ? untilAborted(this.started(), signal) : this.started());
 		const isOff = (each: string) => !TART_HAS.has(each) && !ALLOWED.has(each) && !this.allowed.has(each);
 		if (help || !name) {
@@ -168,7 +177,7 @@ export class RobloxTools {
 		const takes = (key: string) => key in (tool.inputSchema.properties ?? {});
 		const sent = { ...own };
 		if (takes("datamodel_type")) sent.datamodel_type ??= dataModelOf(tool);
-		if (takes("studio_id")) sent.studio_id = given ?? (await this.studioOf(client, window, signal));
+		if (takes("studio_id")) sent.studio_id = given ?? (await this.studioOf(client, window, windows, signal));
 
 		const options: RequestOptions = { signal, timeout: ROBLOX_CALL_MS, resetTimeoutOnProgress: true, onprogress: (update) => onProgress?.(update) };
 		try {
@@ -185,7 +194,7 @@ export class RobloxTools {
 	}
 
 	/** Asked anew each time, as a window gets another id whenever its place closes. */
-	private async studioOf(client: Client, window: RobloxCall["window"], signal?: AbortSignal): Promise<string> {
+	private async studioOf(client: Client, window: RobloxCall["window"], windows: Place[] = [], signal?: AbortSignal): Promise<string> {
 		if (typeof window === "string") throw new Error(window);
 		let text: string;
 		try {
@@ -204,10 +213,18 @@ export class RobloxTools {
 		if (studios.length === 0) {
 			throw new Error('Roblox\'s server sees no Studio window with a place open. Ask the user to turn on "Enable Studio as MCP server" in the Assistant panel\'s MCP settings.');
 		}
-		const matches = window ? studios.filter((studio) => isSame(studio, window)) : studios;
-		if (matches.length === 1) return matches[0]!.id;
-		const which = matches.length === 0 ? `none of them is ${window!.name}` : "it could be more than one of them";
-		throw new Error(`Roblox's server lists these windows, and ${which}. Pass one's id as studio_id: ${studios.map(({ id, name }) => `${name} = ${id}`).join("; ")}`);
+		const matches = studios.filter((studio) => {
+			const place = placeIn(studio);
+			return place && (!window || isSame(place, window));
+		});
+		const silent = studios.filter((studio) => !placeIn(studio) && !hasNoPlace(studio)).length;
+		const alike = window ? windows.filter((other) => isSame(other, window)).length : 0;
+		// A window that didn't answer could be the one that is meant, unless Tart knows of just one like it.
+		if (matches.length === 1 && (window ? alike <= 1 : silent === 0)) return matches[0]!.id;
+		const which = matches.length === 0 ? `none of them is ${window ? window.name : "known to have a place open"}` : matches.length > 1 ? "it could be more than one of them" : alike > 1 ? `${alike} that Tart knows are called ${window!.name}` : "it may not be the one that answered";
+		const unanswered = silent > 0 ? `. ${silent} of them did not answer, so it may be ${silent > 1 ? "one of those" : "that one"}` : "";
+		const listed = studios.map((studio) => `${studio.name || (hasNoPlace(studio) ? "(no place open)" : "(did not answer)")} = ${studio.id}`);
+		throw new Error(`Roblox's server lists these windows, and ${which}${unanswered}. Pass one's id as studio_id: ${listed.join("; ")}`);
 	}
 
 	private started(): Promise<Running> {
