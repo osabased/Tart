@@ -2,9 +2,12 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect, createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, test } from "node:test";
-import { endUnchanged, isAlive, powershell, processesConnectedTo } from "../dist/studio/processes.js";
+import { endUnchanged, isAlive, powershell, processesConnectedTo, removeLock } from "../dist/studio/processes.js";
 import { oneStart } from "../dist/studio/starts.js";
 import { until, wait } from "./harness.mjs";
 
@@ -49,6 +52,19 @@ describe("the machine's own processes", { skip: !isWindows }, () => {
 		await endUnchanged([wanted, wanted]);
 		await until(() => !isAlive(child.pid));
 		await endUnchanged([wanted]);
+	});
+
+	test("everything else goes on while Windows holds on to a lock file", async (t) => {
+		const folder = mkdtempSync(join(tmpdir(), "tart-lock-"));
+		const lock = join(folder, "Shop.rbxl.lock");
+		writeFileSync(lock, "");
+		const holder = spawn("powershell", ["-NoProfile", "-Command", "$held = [IO.File]::Open($env:LOCK, 'Open', 'Read', 'Read'); 'held'; $null = [Console]::In.ReadLine(); $held.Dispose()"], { env: { ...process.env, LOCK: lock }, windowsHide: true });
+		t.after(() => (holder.kill(), rmSync(folder, { force: true, recursive: true, maxRetries: 10 })));
+		await once(holder.stdout, "data");
+		// Only a process that isn't blocked gets to say so in time.
+		setTimeout(() => holder.stdin.end("\n"), 20);
+		await removeLock(join(folder, "Shop.rbxl"));
+		assert.equal(existsSync(lock), false);
 	});
 
 	test("a connection's other end is known by its process", async (t) => {

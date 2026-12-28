@@ -83,10 +83,10 @@ export class OpenedWindows {
 		this.windows.write([...this.windows.read().filter(({ file }) => file !== next.file), next]);
 	}
 
-	private forget(gone: OpenedWindow): string | undefined {
+	private async forget(gone: OpenedWindow): Promise<string | undefined> {
 		this.windows.write(this.windows.read().filter((each) => !isSame(each, gone)));
 		for (const copy of Object.values(copiesOf(gone.file))) rmSync(copy, { force: true });
-		removeLock(gone.file);
+		await removeLock(gone.file);
 		return gone.project === undefined ? undefined : clearBuild(gone.file, gone.hash);
 	}
 
@@ -192,7 +192,7 @@ export class OpenedWindows {
 		const listed = (await this.on.list()).filter(isStudio);
 		let kept: string | undefined;
 		for (const window of this.windows.read().filter((window) => !listed.some((each) => isSame(each, window)))) {
-			const saved = this.forget(window);
+			const saved = await this.forget(window);
 			if (window.file === file) kept = saved;
 		}
 
