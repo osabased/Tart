@@ -11,7 +11,7 @@ local Spec = {}
 
 -- What Studio's reflection says of a class, and what was set on an instance, as neither is in Lune.
 local PROPERTIES = {
-	Part = { { Name = "Anchored" }, { Name = "Position" }, { Name = "Color" }, { Name = "shape" }, { Name = "TopSurface" }, { Name = "Elasticity", Display = { DeprecationMessage = "gone" } }, { Name = "Mass" } },
+	Part = { { Name = "Anchored" }, { Name = "Position" }, { Name = "Color" }, { Name = "shape" }, { Name = "TopSurface" }, { Name = "Elasticity", Display = { DeprecationMessage = "gone" } }, { Name = "Mass" }, { Name = "Velocity" } },
 	Decal = { { Name = "Texture" }, { Name = "ColorMap" }, { Name = "Name" } },
 	ImageButton = { { Name = "HoverImage" }, { Name = "Image" }, { Name = "BackgroundColor" }, { Name = "BackgroundColor3" } },
 	BrickColorValue = { { Name = "Value" } },
@@ -81,7 +81,7 @@ Spec["Tree says once what most children share, and of each only what differs"] =
 	make("Folder", "Lids", crates)
 	expect(
 		load(place)(crates),
-		"Crates (Folder), each a Part with size 4,4,4 Anchored=true @Row=1 unless it says otherwise:\n Crate1 at 1,0,0 @Price=5\n Crate2 at 2,0,0\n Crate3 at 3,0,0 size 4,4,9 @Price=5\n Crate4 at 4,0,0 @Price=5 Anchored=false\n Lids (Folder)"
+		"Crates (Folder), each a Part with size 4,4,4 Anchored=true @Row=1 unless it says otherwise:\n Crate1 at 1,0,0 @Price=5\n Crate2 at 2,0,0\n Crate3 at 3,0,0 size 4,4,9 @Price=5\n Crate4 at 4,0,0 @Price=5 Anchored=false\n Lids (Folder) no @Row"
 	)
 end
 
@@ -192,12 +192,12 @@ Spec["Tree says of each what it lacks or has otherwise, also past those it compa
 			brick:SetAttribute("Price", 5)
 		end
 	end
-	make("MeshPart", "Vase", wall, { MeshId = "rbxassetid://7", CurrentPhysicalProperties = Roblox.PhysicalProperties.new(1, 1, 1), Size = Roblox.Vector3.one, CFrame = Roblox.CFrame.new() })
+	make("MeshPart", "Vase", wall, { MeshId = "rbxassetid://7", CurrentPhysicalProperties = Roblox.PhysicalProperties.new(1, 1, 1), Size = Roblox.Vector3.one, CFrame = Roblox.CFrame.new() }):SetAttribute("Price", 5)
 	-- A child by the name of the property is not its value.
 	make("Folder", "Anchored", make("Folder", "Box", wall))
 	expect(
 		load(place)(wall, 1),
-		"Wall (Folder), each a Part with size 1,1,1 Anchored=true @Price=5 #Live unless it says otherwise:\n Brick at 0,0,0 x349\n Brick at 0,0,0 no #Live no @Price\n Brick at 0,0,0 x50\n Vase (MeshPart) at 0,0,0 size 1,1,1 MeshId=\"rbxassetid://7\" Anchored=false\n Box (Folder) +1 inside\n-- 1 more not listed: Tree(one of these), or Tree(root, depth) for all down to a depth"
+		"Wall (Folder), each a Part with size 1,1,1 Anchored=true @Price=5 #Live unless it says otherwise:\n Brick at 0,0,0 x349\n Brick at 0,0,0 no #Live no @Price\n Brick at 0,0,0 x50\n Vase (MeshPart) at 0,0,0 size 1,1,1 MeshId=\"rbxassetid://7\" @Price=5 no #Live Anchored=false\n Box (Folder) no #Live no @Price +1 inside\n-- 1 more not listed: Tree(one of these), or Tree(root, depth) for all down to a depth"
 	)
 end
 
@@ -217,6 +217,18 @@ Spec["Tree writes a number so that it is right"] = function()
 	for text, value in { ["0.0004"] = 0.0004, ["0.1"] = 0.10000000149011612, ["12345678901"] = 12345678901, ["1234567.891"] = 1234567.891, ["-7"] = -7, ["1e+300"] = 1e300, inf = math.huge, nan = 0 / 0, ["0"] = -0 } do
 		expect(Tree(make("NumberValue", "Rate", nil, { Value = value })), `Rate (NumberValue) Value={text}`)
 	end
+end
+
+Spec["Tree rounds where a thing is and how big, and not what was set"] = function()
+	local place: any = Instance.new("DataModel")
+	-- Lune keeps a Vector3 coarsely once it is set, and this one whole.
+	local small: any = Roblox.Vector3.new(2 ^ -11, 0, 1234.5)
+	local part = make("Part", "Dust", nil, { CFrame = Roblox.CFrame.new(small), Size = Roblox.Vector3.new(1.00004, 1, 1), Velocity = small })
+	part:SetAttribute("Flat", Roblox.Vector2.new(-0.0004, 2))
+	part:SetAttribute("Frame", Roblox.CFrame.new(small))
+	part:SetAttribute("Side", Roblox.UDim.new(0.0004, 3))
+	part:SetAttribute("Sides", Roblox.UDim2.new(0.0004, 3, 0.3333, -4))
+	expect(load(place)(part), "Dust (Part) at 0,0,1234.5 size 1,1,1 Velocity=0.000488281,0,1234.5 @Flat=-0.0004,2 @Frame=0,0,1234.5 rot 0,0,0 @Side={0.0004,3} @Sides={0.0004,3},{0.3333,-4}")
 end
 
 Spec["Tree raises an error for nil, which is not the whole place"] = function()

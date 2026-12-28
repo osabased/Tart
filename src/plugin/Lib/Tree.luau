@@ -91,24 +91,24 @@ local function exact(value: number): string
 	return string.format(`%.{digits}g`, value)
 end
 
-local function join(...: number): string
+local function join(write: (number) -> string, ...: number): string
 	local parts: { string } = {}
 	for _, value in { ... } do
-		table.insert(parts, number(value))
+		table.insert(parts, write(value))
 	end
 	return table.concat(parts, ",")
 end
 
 local WRITTEN: { [string]: (any) -> string? } = {
 	number = exact,
-	Vector3 = function(v): string return join(v.X, v.Y, v.Z) end,
-	Vector2 = function(v): string return join(v.X, v.Y) end,
-	UDim = function(u): string return `\{{join(u.Scale, u.Offset)}}` end,
-	UDim2 = function(u): string return `\{{join(u.X.Scale, u.X.Offset)}},\{{join(u.Y.Scale, u.Y.Offset)}}` end,
+	Vector3 = function(v): string return join(exact, v.X, v.Y, v.Z) end,
+	Vector2 = function(v): string return join(exact, v.X, v.Y) end,
+	UDim = function(u): string return `\{{join(exact, u.Scale, u.Offset)}}` end,
+	UDim2 = function(u): string return `\{{join(exact, u.X.Scale, u.X.Offset)}},\{{join(exact, u.Y.Scale, u.Y.Offset)}}` end,
 	Color3 = function(c): string return `#{c:ToHex()}` end,
 	CFrame = function(c): string
 		local x, y, z = c:ToOrientation()
-		return `{join(c.X, c.Y, c.Z)} rot {join(math.deg(x), math.deg(y), math.deg(z))}`
+		return `{join(number, c.X, c.Y, c.Z)} rot {join(number, math.deg(x), math.deg(y), math.deg(z))}`
 	end,
 	EnumItem = function(item): string return item.Name end,
 	Font = function(font): string return `{string.match(font.Family, "([^/]+)%.json$") or font.Family} {font.Weight.Name}{if font.Style == Enum.FontStyle.Italic then " Italic" else ""}` end,
@@ -152,6 +152,10 @@ local function frameOf(frame: CFrame): string
 	return (string.gsub(written(frame) :: string, " rot 0,0,0$", ""))
 end
 
+local function sizeOf(size: Vector3): string
+	return join(number, size.X, size.Y, size.Z)
+end
+
 local function isApart(a: CFrame, b: CFrame): boolean
 	return (a.Position - b.Position).Magnitude > ROUNDING or (a.RightVector - b.RightVector).Magnitude > ROUNDING or (a.UpVector - b.UpVector).Magnitude > ROUNDING
 end
@@ -159,18 +163,19 @@ end
 -- Where it is, how big, and whether its Size says that already.
 local function placed(instance: any): (string?, string?, boolean?)
 	if instance:IsA("BasePart") then
-		return `at {frameOf(instance.CFrame)}`, written(instance.Size)
+		return `at {frameOf(instance.CFrame)}`, sizeOf(instance.Size)
 	elseif instance:IsA("Model") and not instance:IsA("WorldRoot") then
 		local frame: CFrame, size: Vector3 = instance:GetBoundingBox()
 		if size.Magnitude == 0 then return nil, nil end
 		local pivot: CFrame = instance:GetPivot()
-		return `at {frameOf(frame)}{if isApart(frame, pivot) then ` pivot {frameOf(pivot)}` else ""}`, written(size)
+		return `at {frameOf(frame)}{if isApart(frame, pivot) then ` pivot {frameOf(pivot)}` else ""}`, sizeOf(size)
 	elseif instance:IsA("GuiObject") then
 		-- One in no screen has no place on it yet, and a Size in pixels alone is listed as what was set.
 		local size: Vector2, wanted: UDim2 = instance.AbsoluteSize, instance.Size
 		if size.X == 0 and size.Y == 0 then return nil, nil end
 		local isAsSet: boolean = wanted.X.Scale == 0 and wanted.Y.Scale == 0 and wanted.X.Offset == size.X and wanted.Y.Offset == size.Y
-		return `at {written(instance.AbsolutePosition)}`, `{written(size)} px`, isAsSet
+		local corner: Vector2 = instance.AbsolutePosition
+		return `at {join(number, corner.X, corner.Y)}`, `{join(number, size.X, size.Y)} px`, isAsSet
 	elseif instance:IsA("LuaSourceContainer") then
 		local isRead: boolean, count: any = pcall(Query.LinesOf, instance)
 		return if isRead then `{count} lines` else "lines unreadable"
@@ -288,7 +293,7 @@ local function describe(reading: Reading, among: Shared?): string
 		local text: string? = unlistedFact(reading, key)
 		if text and text ~= common[key] then
 			table.insert(words, word({ key = key, text = text }))
-		elseif not text and isMember then
+		elseif not text and (isMember or string.find(key, "^[@#]")) then
 			table.insert(words, `no {key}`)
 		end
 	end
