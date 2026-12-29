@@ -40,12 +40,16 @@ local LINKED_AT = {
 }
 -- How long after that the plugin in it runs. Not measured, except that it isn't there yet.
 local LOADS_AFTER = 0.05
--- The bridge's only delay is before it dials again, here after a quarter of a second instead of a whole one.
-local DIALS_SOON = setmetatable({
-	delay = function(seconds: number, ...: any): any
-		return (DataModel.task :: any).delay(seconds / 4, ...)
-	end,
-}, { __index = DataModel.task })
+-- What the plugin only waits out, a quarter as long: before it dials again, and after a timeline's last event. And how
+-- long it gives a socket to open, longer, since many Studios here start at once.
+local CONSTANTS: { [string]: { [string]: number } } = {
+	Bridge = { BACKOFF_START = 0.25, BACKOFF_MAX = 0.75 },
+	["Bridge/Transport/Link"] = { OPEN_SECONDS = 30 },
+	["Timeline/Runtime"] = { TRAILING_SECONDS = 0.25 },
+}
+-- A game that builds has pauses between its batches, and quiet has to outlast those.
+local NOTHING_BUILDS = table.clone(CONSTANTS)
+NOTHING_BUILDS["Playtest/Ready"] = { QUIET_SECONDS = 0.05 }
 local TOOLS = { "Peer", "Playtest", "RunTimeline", "TimelinePart" }
 
 local socketCount = 0
@@ -178,7 +182,7 @@ local function boot(window: any, role: string, test: any?, extraTools: { any }, 
 		adding = adding,
 		globals = world.game.G,
 		engine = { settings = Conditions.Settings(world.process) },
-		tasks = { Bridge = DIALS_SOON },
+		constants = if window.builds then CONSTANTS else NOTHING_BUILDS,
 		age = 5,
 		overrides = {
 			["Exec/Inject"] = compiler(forSnippets),
@@ -214,12 +218,14 @@ local function boot(window: any, role: string, test: any?, extraTools: { any }, 
 	if adding then
 		-- A game that builds its world in batches once it has started.
 		task.spawn(function()
+			window.building = (window.building or 0) + 1
 			for _ = 1, (window.builds or 0) / 0.1 do
 				for _ = 1, 50 do
 					adding.fire()
 				end
 				task.wait(0.1)
 			end
+			window.building -= 1
 		end)
 	end
 
@@ -400,7 +406,9 @@ for _, spec in config.windows do
 			elseif arguments.press == "break mode" then
 				return window.debugging.mode
 			end
-			if arguments.press == "count links" then
+			if arguments.press == "count building" then
+				return tostring(window.building)
+			elseif arguments.press == "count links" then
 				return tostring(#window.links:GetPluginConnectionsOfType("Test"))
 			end
 			return "done"

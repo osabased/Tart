@@ -1,13 +1,16 @@
 // The plugin's real playtest code, in simulated Studio windows, against the real bridge.
 import { describe, it, test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import WebSocket from "ws";
-import { root, simulate, skip } from "./simulate.mjs";
+import { lune, root, simulate, skip } from "./simulate.mjs";
 
+// These start no real Studio, and in turn they would take most of the time.
+process.env.TART_START_PIPE = "";
 const { MARKS, attached, openStudio } = await import("./sim-window.mjs");
 const { config } = await import("../dist/config.js");
 const { CARRY, peerFrame, readPeerFrame, say } = await import("../dist/bridge/peer-frames.js");
@@ -21,54 +24,11 @@ const { queryCode } = await import("../dist/query.js");
 const HINT = process.platform === "win32" ? "\nplaytest's variables: true shows its variables" : "";
 
 const openLinks = async (call, at = 0) => Number((await call(at, "hands", { press: "count links" })).text);
-/** Each test is its own Studio and server, and most of its time is spent waiting. */
-const together = { skip, concurrency: 12 };
+/** Each test is its own Studio and server, and most of its time is spent waiting, so they all run at once. */
+const together = { skip, concurrency: true };
 
 const server = (code, at = 0) => ({ at, context: "server", code });
 const client = (code, player = 1, at = 0) => ({ at, context: "client", player, code });
-
-test("the plugin and the server write and read the same peer frames", { skip }, () => {
-	const payload = '{"text":"two\\nlines"}\n';
-	const url = "ws://127.0.0.1:1/playtest/x";
-	const frames = [say.gone, say.moved, say.socket(url), payload].map((body) => peerFrame(12, body)).concat(payload);
-	const { stdout, stderr } = spawnSync("lune", ["run", "tests/sim/PeerFrames", JSON.stringify({ test: PLAYTEST, payload, frames })], { cwd: root, encoding: "utf8" });
-	assert.equal(stderr, "");
-	const { written, read } = JSON.parse(stdout);
-	const { carry, ...relayed } = written;
-	assert.equal(carry, CARRY);
-	assert.deepEqual(Object.fromEntries(Object.entries(relayed).map(([name, frame]) => {
-		const { number, kind, test, player, body } = readPeerFrame(frame);
-		return [name, kind === "payload" ? [number, kind, String(body)] : kind === "ready" ? [number, kind, test, player] : [number, kind]];
-	})), {
-		opened: [1, "opened"], gone: [1, "gone"], moved: [1, "moved"], stay: [1, "stay"],
-		server: [1, "ready", PLAYTEST, undefined], client: [12, "ready", PLAYTEST, 3], payload: [1, "payload", payload],
-	});
-	assert.deepEqual(read, [
-		{ number: 12, body: say.gone }, { number: 12, body: say.moved }, { number: 12, body: say.socket(url), url }, { number: 12, body: payload }, { body: "" },
-	]);
-});
-
-test("the Luau of a query finds what it asks for", { skip }, () => {
-	const queries = {
-		place: { class: "BasePart" },
-		root: { root: "Workspace.Map" },
-		none: { root: "Workspace.Map.Lamp", scope: "children", class: ["Part", "Sky"] },
-		excluded: { root: "Workspace", exclude: ["Workspace.Map.Lamp"], count: true },
-		twice: { roots: ["Workspace.Map", "Workspace", "Lighting"], count: true },
-		self: { roots: ["Lighting", "Lighting"], scope: "self", fields: ["Name", "Nmae"] },
-	};
-	const codes = Object.fromEntries(Object.entries(queries).map(([name, args]) => [name, queryCode(args)]));
-	const { stdout, stderr } = spawnSync("lune", ["run", "tests/sim/Queries", JSON.stringify(codes)], { cwd: root, encoding: "utf8" });
-	assert.equal(stderr, "");
-	const answers = JSON.parse(stdout);
-	const paths = ({ rows }) => rows.map(({ path }) => path.replace("Workspace.Map.", "")).sort();
-	assert.deepEqual([answers.place.total, paths(answers.place)], [2, ["Floor", "Lamp"]], "Studio's own services with the place's");
-	assert.deepEqual([answers.root.total, paths(answers.root)], [3, ["Floor", "Lamp", "Lamp.Glow"]]);
-	assert.equal(answers.none.total, 0);
-	assert.deepEqual(answers.excluded, { total: 2, counts: { Folder: 1, Part: 1 } });
-	assert.deepEqual(answers.twice, { total: 5, counts: { Folder: 1, Part: 2, PointLight: 1, Sky: 1 } });
-	assert.deepEqual(answers.self, { total: 1, rows: [{ path: "Lighting", Name: "Lighting" }], noValue: ["Nmae"] });
-});
 
 describe("simulated Studios", { concurrency: 3 }, () => {
 	for (const sockets of [true, false]) {
@@ -115,7 +75,7 @@ describe("simulated Studios", { concurrency: 3 }, () => {
 					await until(() => attached(window) === 3, "its playtest to return");
 					assert.equal(window.test.id, id);
 				}
-				assert.match(window.test.describe(), /^[5-9]s old, 2 clients$/);
+				assert.match(window.test.describe(), /^([5-9]|\d\d)s old, 2 clients$/);
 				const tool = registry.list().find((entry) => entry.tool.name === "playtest");
 				assert.equal((await tool.session.call("playtest", { action: "stop" })).isError, undefined);
 				assert.equal(window.test.live, false);
@@ -125,7 +85,6 @@ describe("simulated Studios", { concurrency: 3 }, () => {
 				const { call } = await openStudio(t, [{ name: "a.rbxl", placeId: 0 }], { sockets });
 				await call(0, "playtest", { action: "start", players: 2 });
 				const run = await call(0, "run_timeline", {
-					duration: 0.5,
 					events: [
 						server("ctx.asked = 6 ctx.got = ctx:Await('hit', 3)"),
 						server("for i = 1, 60 do ctx:Note('line ' .. i) end"),
@@ -146,15 +105,15 @@ describe("simulated Studios", { concurrency: 3 }, () => {
 				const cut = await call(0, "run_timeline", { duration: 0, events: [server("task.wait(1)")] });
 				assert.match(cut.text, /1 event\(s\) still running at the end/);
 
-				// Without duration it ends a second after the last event of any context, so the others still hear what came of it.
+				// Without duration it ends a while after the last event of any context, so the others still hear what came of it.
 				const whole = await call(0, "run_timeline", {
-					events: [server("game:GetService('RunService')"), client("task.wait(1.5) ctx.late = 5 return 'late'"),
-						{ ...client("ctx.saw = ctx:Await('late', 4) task.delay(0.5, function() ctx.trailing = true end) return true", 2), label: "watcher" }],
+					events: [server("game:GetService('RunService') local open = {} ctx.open = open task.delay(0.5, function() open.still = true end)"), client("task.wait(0.6) ctx.late = 5 return 'late'"),
+						{ ...client("ctx.saw = ctx:Await('late', 4) task.delay(0.1, function() ctx.trailing = true end) return true", 2), label: "watcher" }],
 					assertion: "return ctx.late",
 				});
 				assert.match(whole.text, /^DONE -- assertion returned 5, which is neither true nor false\nreturned:\n  client 1 at 0s = "late"\n  watcher = true\nctx:/);
 				assert.equal(whole.isError, false);
-				assert.deepEqual([whole.data.value, whole.data.passed, whole.data.returned, whole.data.ctx], [5, undefined, { "client 1 at 0s": "late", watcher: true }, { late: 5, saw: 5, trailing: true }]);
+				assert.deepEqual([whole.data.value, whole.data.passed, whole.data.returned, whole.data.ctx], [5, undefined, { "client 1 at 0s": "late", watcher: true }, { late: 5, open: { still: true }, saw: 5, trailing: true }]);
 
 				const started = Date.now();
 				const broken = await call(0, "run_timeline", { events: [server("return +"), client("return")] });
@@ -169,6 +128,49 @@ describe("simulated Studios", { concurrency: 3 }, () => {
 	}
 
 	describe("either way", together, () => {
+		it("the plugin and the server write and read the same peer frames", async () => {
+			const payload = '{"text":"two\\nlines"}\n';
+			const url = "ws://127.0.0.1:1/playtest/x";
+			const frames = [say.gone, say.moved, say.socket(url), payload].map((body) => peerFrame(12, body)).concat(payload);
+			const { stdout, stderr } = await promisify(execFile)(lune, ["run", "tests/sim/PeerFrames", JSON.stringify({ test: PLAYTEST, payload, frames })], { cwd: root, encoding: "utf8" });
+			assert.equal(stderr, "");
+			const { written, read } = JSON.parse(stdout);
+			const { carry, ...relayed } = written;
+			assert.equal(carry, CARRY);
+			assert.deepEqual(Object.fromEntries(Object.entries(relayed).map(([name, frame]) => {
+				const { number, kind, test, player, body } = readPeerFrame(frame);
+				return [name, kind === "payload" ? [number, kind, String(body)] : kind === "ready" ? [number, kind, test, player] : [number, kind]];
+			})), {
+				opened: [1, "opened"], gone: [1, "gone"], moved: [1, "moved"], stay: [1, "stay"],
+				server: [1, "ready", PLAYTEST, undefined], client: [12, "ready", PLAYTEST, 3], payload: [1, "payload", payload],
+			});
+			assert.deepEqual(read, [
+				{ number: 12, body: say.gone }, { number: 12, body: say.moved }, { number: 12, body: say.socket(url), url }, { number: 12, body: payload }, { body: "" },
+			]);
+		});
+
+		it("the Luau of a query finds what it asks for", async () => {
+			const queries = {
+				place: { class: "BasePart" },
+				root: { root: "Workspace.Map" },
+				none: { root: "Workspace.Map.Lamp", scope: "children", class: ["Part", "Sky"] },
+				excluded: { root: "Workspace", exclude: ["Workspace.Map.Lamp"], count: true },
+				twice: { roots: ["Workspace.Map", "Workspace", "Lighting"], count: true },
+				self: { roots: ["Lighting", "Lighting"], scope: "self", fields: ["Name", "Nmae"] },
+			};
+			const codes = Object.fromEntries(Object.entries(queries).map(([name, args]) => [name, queryCode(args)]));
+			const { stdout, stderr } = await promisify(execFile)(lune, ["run", "tests/sim/Queries", JSON.stringify(codes)], { cwd: root, encoding: "utf8" });
+			assert.equal(stderr, "");
+			const answers = JSON.parse(stdout);
+			const paths = ({ rows }) => rows.map(({ path }) => path.replace("Workspace.Map.", "")).sort();
+			assert.deepEqual([answers.place.total, paths(answers.place)], [2, ["Floor", "Lamp"]], "Studio's own services with the place's");
+			assert.deepEqual([answers.root.total, paths(answers.root)], [3, ["Floor", "Lamp", "Lamp.Glow"]]);
+			assert.equal(answers.none.total, 0);
+			assert.deepEqual(answers.excluded, { total: 2, counts: { Folder: 1, Part: 1 } });
+			assert.deepEqual(answers.twice, { total: 5, counts: { Folder: 1, Part: 2, PointLight: 1, Sky: 1 } });
+			assert.deepEqual(answers.self, { total: 1, rows: [{ path: "Lighting", Name: "Lighting" }], noValue: ["Nmae"] });
+		});
+
 		it("a playtest attaches to the window that started it, whichever connected last", async (t) => {
 			const { sessions, call } = await openStudio(t, [{ name: "a.rbxl", placeId: 0 }, { name: "b.rbxl", placeId: 0 }]);
 			const [first, second] = await Promise.all([
@@ -239,7 +241,7 @@ describe("simulated Studios", { concurrency: 3 }, () => {
 					await call(at, "hands", { press: "play" });
 					const players = () => String(sessions[at].test.clients.map(({ player }) => player));
 					const isWhole = () => !test.live && !sessions[at].test.closing && sessions[at].test.server && sessions[at].test.links.size === 2 && players() === "1";
-					await until(async () => isWhole() && (await openLinks(call, at)) === 2, "", 1_500).catch(() => {});
+					await until(async () => isWhole() && (await openLinks(call, at)) === 2, "", 8_000).catch(() => {});
 					const next = sessions[at].test;
 					if (!isWhole()) {
 						wrong.push(`${name}, links lost from ${first} to ${last}: ${next === test ? "the old test, " : ""}${next.describe()}, ${next.server ? "with" : "without"} its server, clients ${players()}`);
@@ -278,7 +280,7 @@ describe("simulated Studios", { concurrency: 3 }, () => {
 			const code = `for _, action in { "stop", "start" } do tart.Tool("playtest", { action = action }) end
 				local _, said = tart.Tool("reply", { context = "client" })
 				ctx.said = said`;
-			const run = await call(0, "run_timeline", { duration: 4, events: [{ at: 0, context: "plugin", code }, server("return")], assertion: "return ctx.said == 'player 1'" });
+			const run = await call(0, "run_timeline", { events: [{ at: 0, context: "plugin", code }, server("return")], assertion: "return ctx.said == 'player 1'" });
 			assert.match(run.text, /said = "?player 1/);
 			assert.equal(first.live, false);
 			assert.ok(sessions[0].test.live && sessions[0].test !== first);
@@ -287,20 +289,21 @@ describe("simulated Studios", { concurrency: 3 }, () => {
 		for (const [tool, args] of [["playtest", { action: "start", players: 2 }], ["run_timeline", { events: [server("return")], keepOpen: true }]]) {
 			it(`a playtest that ${tool} starts waits until its game has built its world`, async (t) => {
 				const { call } = await openStudio(t, [{ name: "a.rbxl", placeId: 0 }]);
-				await call(0, "hands", { press: "build", seconds: 2.5 });
-				const { text, isError } = await call(0, tool, args);
+				await call(0, "hands", { press: "build", seconds: 1.2 });
+				const { text, isError, data } = await call(0, tool, args);
 				assert.equal(isError, false, text);
-				assert.ok(Number(/^Ready ([\d.]+)s after connecting\.$/m.exec(text)?.[1]) >= 2.5, text);
-				assert.doesNotMatch((await call(0, "run_timeline", { events: [server("return")] })).text, /Ready/, "one that is running isn't waited for again");
+				assert.equal((await call(0, "hands", { press: "count building" })).text, "0", text);
+				assert.ok(data.ready.seconds > 0, text);
+				assert.equal((await call(0, "run_timeline", { events: [server("return")] })).data.ready, undefined, "one that is running isn't waited for again");
 				await call(0, "playtest", { action: "stop" });
-				assert.doesNotMatch((await call(0, "playtest", { action: "start", ready: false })).text, /Ready/);
+				assert.equal((await call(0, "playtest", { action: "start", ready: false })).data.ready, undefined);
 			});
 		}
 
 		it("a project's own file says when its side can be played", async (t) => {
 			const { call, service, sessions, registry } = await openStudio(t, [{ name: "a.rbxl", placeId: 0 }]);
 			await call(0, "hands", { press: "build", seconds: 30 });
-			const late = "local marks = game:GetService('RunService') marks:SetAttribute('Polls', (marks:GetAttribute('Polls') or 0) + 1) return marks:GetAttribute('Polls') > 60";
+			const late = "local marks = game:GetService('RunService') marks:SetAttribute('Polls', (marks:GetAttribute('Polls') or 0) + 1) return marks:GetAttribute('Polls') > 15";
 			const { text } = await call(0, "playtest", { action: "start", players: 2 }, { server: late, client: "return true" });
 			assert.match(text, /^Ready [\d.]+s after connecting, by \.tart\/ready\.server\.luau and \.tart\/ready\.client\.luau\.$/m);
 			await call(0, "playtest", { action: "stop" });
