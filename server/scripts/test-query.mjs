@@ -7,7 +7,7 @@ test("query plans only read requested fields and count without projecting rows",
 	assert.match(rows, /tart.Rows\(selected, \{"path","Name"\}\)/, "a row that doesn't say whose it is");
 	assert.match(queryCode({ fields: ["ClassName", "Path"] }), /\{"path","ClassName"\}/);
 	assert.match(rows, /tart\.Resolve\(path\) or error\("Missing path: " \.\. path\)/);
-	assert.match(queryCode({ root: "game" }), /in tart\.Find\(root\) do/, "Studio's own services with the place's");
+	assert.match(queryCode({ root: "game" }), /if root == game then tart\.Find\(root\)/, "Studio's own services with the place's");
 	assert.match(rows, /total <= 60/);
 	assert.match(rows, /seen\[instance\]/);
 	const counts = queryCode({ root: "Workspace", scope: "children", class: "Part", count: true });
@@ -16,6 +16,11 @@ test("query plans only read requested fields and count without projecting rows",
 	assert.match(queryCode({ class: ["Part", "Script"] }), /if not \(instance:IsA\("Part"\) or instance:IsA\("Script"\)\) then continue/);
 	assert.doesNotMatch(counts, /tart.Rows/);
 	assert.equal(queryTool("query").annotations.readOnlyHint, true);
+});
+
+test("one root is read without a look at whether each instance came before", () => {
+	assert.doesNotMatch(queryCode({ root: "Workspace", class: "Part", count: true }), /seen|excluded/i);
+	assert.doesNotMatch(queryCode({ roots: ["Workspace"], exclude: ["Workspace.Map"] }), /seen/);
 });
 
 test("invalid query shapes fail before calling Studio", () => {

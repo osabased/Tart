@@ -4,6 +4,8 @@ import { mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 
 process.env.TART_HOME = mkdtempSync(join(tmpdir(), "tart-postprocess-"));
 process.env.LOCALAPPDATA = process.env.TART_HOME;
@@ -90,6 +92,48 @@ test("a screenshot draws the picture this server uploaded as an asset", async (t
 	const image = { color: [1, 1, 1], a: 1, asset: 777 };
 	const { surface } = renderUiScene({ width: 4, height: 4, nodes: [{ k: "image", x: 0, y: 0, w: 4, h: 4, image }] } as never);
 	assert.deepEqual([...surface.pixels.subarray(0, 4)], [255, 0, 0, 255]);
+});
+
+/** Has pictures of one color stand for these assets, as an upload would. */
+function uploaded(assets: number[], width: number, height: number) {
+	const images = join(process.env.TART_HOME!, "images");
+	mkdirSync(images, { recursive: true });
+	const green = new Surface(width, height);
+	new Uint32Array(green.pixels.buffer).fill(new Uint32Array(Uint8Array.of(0, 255, 0, 255).buffer)[0]!);
+	const file = join(images, `${width}x${height}.png`);
+	writeFileSync(file, encodePng(green));
+	writeFileSync(join(images, "assets.json"), JSON.stringify(Object.fromEntries(assets.map((asset) => [asset, file]))));
+}
+
+const draws = (width: number, height: number, asset: number) =>
+	renderUiScene({ width, height, nodes: [{ k: "image", x: 0, y: 0, w: width, h: height, image: { color: [1, 1, 1], a: 1, asset, fit: true } }] }).surface;
+
+test("a picture that couldn't be drawn once is drawn when it is there", () => {
+	assert.notDeepEqual([...draws(4, 4, 801).pixels.subarray(0, 4)], [0, 255, 0, 255]);
+	uploaded([801], 1, 1);
+	assert.deepEqual([...draws(4, 4, 801).pixels.subarray(0, 4)], [0, 255, 0, 255]);
+});
+
+test("pictures of assets are kept small, and no more than 32 MB of them", () => {
+	setFlagsFromString("--expose-gc");
+	const collect = runInNewContext("gc") as () => void;
+	const held = () => {
+		collect();
+		// What the first one found is freed beside this thread, and the second waits for that.
+		collect();
+		return process.memoryUsage().arrayBuffers / 2 ** 20;
+	};
+	const before = held();
+	uploaded([811], 2000, 1000);
+	const pixels = draws(8, 8, 811).pixels;
+	assert.deepEqual([2, 6].map((row) => pixels[(row * 8 + 4) * 4 + 1]), [255, 0], "it keeps its shape");
+	const one = held() - before;
+	assert.ok(one < 1.5, `${one} MB of the 7.6 it is`);
+	const many = Array.from({ length: 40 }, (_, index) => 900 + index);
+	uploaded(many, 512, 512);
+	for (const asset of many) draws(1, 1, asset);
+	const all = held() - before;
+	assert.ok(all < 34, `${all} MB`);
 });
 
 test("where a file went reaches a caller who only reads the data", async () => {

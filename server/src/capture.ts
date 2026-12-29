@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Worker } from "node:worker_threads";
 import { folder, picturesOf, type Taken } from "./capture-files.js";
@@ -20,6 +20,8 @@ const MOST_FRAMES = 24;
 const MOST_VIEWS = 6;
 /** Drawing 24 pictures takes 540 ms on this thread, which other calls wait on, 210 on four others and 150 on eight. */
 const THREADS = 6;
+/** An agent was told where its sheet is, and may look again for as long as its work goes on. */
+const SHEET_KEPT_MS = 30 * 24 * 3_600_000;
 
 interface Picture {
 	name?: string;
@@ -108,6 +110,23 @@ async function draw(sheet: Surface, drawings: Drawing[]): Promise<void> {
 	);
 }
 
+let isSwept = false;
+
+/** Once per process. Only what Tart named itself goes, since a person may keep other files here. */
+function sweepSheets(views: string): void {
+	if (isSwept) return;
+	isSwept = true;
+	for (const name of readdirSync(views)) {
+		if (!/^view-(?:[0-9a-f]{8}-)?\d+(?:-\d+)?[.]jpg$/.test(name)) continue;
+		const path = join(views, name);
+		try {
+			if (Date.now() - statSync(path).mtimeMs > SHEET_KEPT_MS) rmSync(path);
+		} catch {
+			// in use, or another process got to it first
+		}
+	}
+}
+
 export interface ContactSheet {
 	text: string;
 	png?: Buffer;
@@ -156,6 +175,7 @@ async function stitch(pictures: Picture[], labels: string[], name: string, direc
 		const path = join(views, `${name}.jpg`);
 		writeFileSync(path, jpeg);
 		log(`wrote ${path}`);
+		sweepSheets(views);
 		const size = `${surface.width}x${surface.height}, ${Math.round(jpeg.length / 1024)} KB`;
 		return { text: `[wrote ${path} (${size})]`, png: jpeg, mimeType: "image/jpeg", surface };
 	} catch (err) {

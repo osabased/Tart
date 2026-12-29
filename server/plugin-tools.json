@@ -1087,7 +1087,7 @@
           "type": "string"
         },
         "query": {
-          "description": "A word, a Luau string pattern, or either|or. Tried as plain text, and then in any case, when it finds nothing as a pattern.",
+          "description": "A word, a Luau string pattern, or either|or. Tried as plain text, and then in any case, when it finds nothing as a pattern. .* .+ .- stay within one line, unless the query holds a newline.",
           "type": "string"
         },
         "root": {

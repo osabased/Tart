@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { localService } from "../dist/mcp.js";
+import { codeModeService } from "../dist/codemode/service.js";
+import { inWindows } from "../dist/codemode/stand-in.js";
 
 function fixture() {
 	const tool = {
@@ -47,6 +49,15 @@ test("a conditional read checks Studio again and cannot reuse another query or s
 	state.error = false;
 	state.text = "short";
 	assert.equal(await read(conditional), "short");
+});
+
+test("a script sees no revision, which it isn't told of, unless it asks by one", async () => {
+	const { state, service, read } = fixture();
+	const code = codeModeService(inWindows(service), { disabledTools: new Set(), timeoutMs: 5_000 });
+	const run = async asked => (await code.call("execute", { code: `return (await tart.search_scripts(${JSON.stringify(asked)})).text` })).content[0].text;
+	assert.match(await read({}), /\[revision /);
+	assert.equal(await run({}), state.text);
+	assert.match(await run({ ifRevision: "old" }), /\[revision [\w-]+\]$/);
 });
 
 test("a retry key means the same call again, not another one that happens to use it", async () => {
