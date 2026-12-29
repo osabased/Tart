@@ -3,7 +3,7 @@
 local roblox: any = require("@lune/roblox")
 local loadPlugin = require("./loadPlugin")
 
-local LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = loadPlugin("Lib/LuauLexer") } })
+local LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = require("./lexer") } })
 local Lint = loadPlugin("Lib/Lint", { modules = { LuauScan = LuauScan } })
 
 local Spec: { [string]: () -> () } = {}

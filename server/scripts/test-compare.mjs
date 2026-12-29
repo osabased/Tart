@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { setTimeout as delay } from "node:timers/promises";
 import { stdioClient } from "./harness.mjs";
 import { FIXTURE } from "./live/build.mjs";
-import { JOBS, measure, measureAll, printJobs, worsened } from "./live/jobs.mjs";
+import { AGAIN, JOBS, measure, measureAll, printJobs, worsened } from "./live/jobs.mjs";
 import { Roblox, bytes } from "./live/products.mjs";
 import { Refused } from "./live/studio.mjs";
 
 const LISTING_MS = 60;
+AGAIN.ms = 5;
 
 /** Answers in the shapes the real one did on 2026-12-24. `moved` lets the fixture's id change after that many calls into it. */
 function fakeRoblox(windows, { says = `${FIXTURE}.rbxl`, moved = Infinity, listingMs = 0 } = {}) {
@@ -18,7 +19,7 @@ function fakeRoblox(windows, { says = `${FIXTURE}.rbxl`, moved = Infinity, listi
 	let refusals = 0;
 	const answers = {
 		list_roblox_studios: async () => {
-			await delay(listingMs);
+			if (listingMs) await delay(listingMs);
 			return JSON.stringify({ studios: windows.map((each) => (touched.length >= moved ? { ...each, id: "moved" } : each)) });
 		},
 		execute_luau: ({ code, datamodel_type }) => {
@@ -48,7 +49,7 @@ function fakeRoblox(windows, { says = `${FIXTURE}.rbxl`, moved = Infinity, listi
 				return { content: [{ type: "text", text: err.message }], isError: true };
 			}
 		},
-	});
+	}, { lookEveryMs: 10 });
 	return { roblox, touched };
 }
 

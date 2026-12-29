@@ -190,14 +190,20 @@ describe("what a return prints", () => {
 	it("reads back as the value Luau returned, with its output still told apart", async () => {
 		const rolls = dice(2);
 		const values = [...AWKWARD, ...Array.from({ length: 150 }, () => anyValue(rolls, 2, true))];
-		for (const value of values) {
-			const data = { ok: true, value, logs: ["  [info] a line"] };
-			// Luau can't return null inside data: nil is a missing field.
-			if (value === null) continue;
-			const text = await printed("return tart.run_luau({});", data);
+		// Luau can't return null inside data: nil is a missing field.
+		const given = values.filter((value) => value !== null);
+		// One script for all, as each has a sandbox of its own to start.
+		const { value: returned, error } = await executor.execute(`const all = []; for (let at = 0; at < ${given.length}; at++) all.push([await tart.run_luau({ at }), (await tart.run_luau({ at })).data.value]); return all;`, {
+			deadline: new Deadline(20_000),
+			invoke: async (_name, { at }) => ({ kind: "snippet", value: { data: { ok: true, value: given[at as number], logs: ["  [info] a line"] } } }),
+		});
+		assert.equal(error, undefined);
+		for (const [index, value] of given.entries()) {
+			const [reply, inside] = (returned as unknown[][])[index]!;
+			const text = renderReturn(reply);
 			assert.ok(text.endsWith("\n[output]\n  [info] a line"), text);
 			assert.deepEqual(Reader.read(text.slice(0, -"\n[output]\n  [info] a line".length)), value, text);
-			assert.equal(await printed("return (await tart.run_luau({})).data.value;", data), renderReturn(value));
+			assert.equal(renderReturn(inside), renderReturn(value));
 		}
 	});
 

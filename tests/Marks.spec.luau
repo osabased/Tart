@@ -11,7 +11,7 @@ local loadPlugin = require("./loadPlugin")
 
 local Spec = {}
 
-local MarkLines = loadPlugin("Lib/MarkLines", { modules = { LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = loadPlugin("Lib/LuauLexer") } }) } })
+local MarkLines = loadPlugin("Lib/MarkLines", { modules = { LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = require("./lexer") } }) } })
 
 local SHOP = [[
 local Shop = {}

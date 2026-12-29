@@ -14,7 +14,7 @@ import WebSocket, { WebSocketServer } from "ws";
 
 process.env.TART_HOME = mkdtempSync(join(tmpdir(), "tart-faults-"));
 
-const { PLAYTEST, agentOf, connectPlugin, pluginTools, sandbox, startClient, stdioClient, textOf, until, untilOwner, wait } = await import("./harness.mjs");
+const { PLAYTEST, agentOf, connectPlugin, pluginTools, sandbox, textOf, until, wait } = await import("./harness.mjs");
 const { loadOrCreateToken } = await import("../dist/auth.js");
 const { BridgeLink, RefusedError } = await import("../dist/bridge-link.js");
 const { CARRY, peerFrame, readPeerFrame, say } = await import("../dist/bridge/peer-frames.js");
@@ -166,28 +166,6 @@ describe("one bridge", { concurrency: true }, () => {
 		assert.match(textOf(answer), /did not finish before its deadline/);
 		assert.ok(took < 10_000, `it took ${took} ms`);
 		assert.ok(drops > 1, "the connection never dropped twice, so this proves nothing");
-	});
-
-	test("a request past the SDK's own 10 MB runs, and one past Tart's limit is refused and the next still answered", async (t) => {
-		const session = startClient(box, { env: { TART_MAX_MESSAGE_MB: "20" } });
-		t.after(() => session.stop());
-		await session.initialize();
-		const run = (length) => session.execute({ code: "return luau.length", luau: "x".repeat(length) });
-		assert.equal(textOf(await run(12_000_000)), "12000000");
-		await assert.rejects(run(22_000_000), /that request is 21 MB and Tart takes 20 MB, so nothing ran/);
-		assert.equal(textOf(await run(5)), "5");
-	});
-
-	test("a session ends when its client's end of stdin does, whether the bridge is in it or not", async (t) => {
-		const own = await sandbox();
-		t.after(own.remove);
-		const start = () => stdioClient(process.execPath, [entry], { env: own.env, endsWithInput: true });
-		const [owner, session] = [start(), start()];
-		await untilOwner(owner);
-		await session.initialize();
-		await session.execute({ code: "return tart.status();" });
-		assert.equal(await session.stop(), 0);
-		assert.equal(await owner.stop(), 0);
 	});
 
 	test("a plugin or session of another version is told to update both, in one line", async () => {
@@ -364,9 +342,9 @@ describe("one bridge", { concurrency: true }, () => {
 			placeName: "Building",
 			tools: [tool("get_tree"), tool("get_logs")],
 			onCall: async ({ id, name }) => {
-				if (name === "get_logs") return wait(1_000).then(() => text("other"));
+				if (name === "get_logs") return wait(500).then(() => text("other"));
 				const { result } = await studio.request("test/start", { players: 1 }, id);
-				await wait(2_000);
+				await wait(1_300);
 				await studio.playtest({ role: "server", alsoClient: true, player: 1, test: result.id, onCall: () => wait(2_000).then(() => ({ content: [], structuredContent: { waited: false } })) });
 				assert.equal((await studio.request("test/await", { clients: 1 }, id)).result.connected, true);
 				assert.equal((await studio.request("test/ready", {}, id)).result.problem, undefined);

@@ -1,4 +1,4 @@
-// What a playtest borrows of the person's own Studio settings. In a process of its own, since those are everyone's in one.
+// What a playtest borrows of the person's own Studio settings, and its turn to start. In a process of its own, since those are everyone's in one.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { skip } from "./simulate.mjs";
@@ -33,7 +33,7 @@ describe("with settings of the person's own", { skip }, () => {
 	});
 
 	it("a test's lag and device are there for it alone, and what the person had comes back", async (t) => {
-		const { call } = await openStudio(t, [{ name: "a.rbxl", placeId: 0 }]);
+		const { call, sessions } = await openStudio(t, ["a.rbxl", "b.rbxl"].map((name) => ({ name, placeId: 0 })));
 		const conditions = async (player) => JSON.parse((await call(0, "hands", { press: "conditions", player })).text);
 		const own = await conditions();
 		assert.match((await call(0, "playtest", { action: "start", lag: 200, device: "phone portrait" })).text, /are connected/);
@@ -41,12 +41,18 @@ describe("with settings of the person's own", { skip }, () => {
 		await call(0, "playtest", { action: "stop" });
 		assert.deepEqual(await conditions(), own);
 
-		assert.match((await call(0, "playtest", { action: "start", players: 2, lag: 100, device: "tablet" })).text, /are connected/);
+		const starting = call(0, "playtest", { action: "start", players: 2, lag: 100, device: "tablet" });
+		await until(() => sessions[0].test?.live, "its turn");
+		const beside = call(1, "playtest", { action: "start", players: 2 });
+		await until(() => sessions[1].test?.live, "the other window's turn");
+		assert.equal(attached(sessions[0]), 3, "Studios of two tests started at once");
+		assert.match((await starting).text, /are connected/);
 		for (const player of [1, 2]) assert.deepEqual(await conditions(player), { lag: 100, device: "ipad_10th_generation LandscapeLeft" });
 		assert.equal((await conditions()).device, own.device);
 		await call(0, "playtest", { action: "stop" });
 		assert.deepEqual(await conditions(), own);
 		await until(() => !isLeft(), "the notes to go");
+		assert.match((await beside).text, /are connected/);
 
 		assert.match((await call(0, "playtest", { action: "start", device: "fridge" })).text, /there is no device "fridge"\. Use desktop, phone, .*xbox/);
 		assert.match((await call(0, "playtest", { action: "status" })).text, /No playtest/);

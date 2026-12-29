@@ -10,7 +10,7 @@ local task = require("@lune/task")
 local loadPlugin = require("./loadPlugin")
 
 local buffer = { OWN = "[own]" }
-local lexer = loadPlugin("Lib/LuauLexer")
+local lexer = require("./lexer")
 local sites = loadPlugin("Playtest/InvokeSites", { modules = { LuauLexer = lexer } })
 local hook = loadPlugin("Playtest/InvokeHook", { modules = { Buffer = buffer } })
 local points = loadPlugin("Playtest/InvokePoints", {

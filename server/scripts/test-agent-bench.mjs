@@ -176,8 +176,9 @@ describe("the place, simulated", { skip }, () => {
 
 	for (const each of tasks.filter((one) => !one.game && !one.needsStudio)) {
 		it(`${each.id}: the right agent passes, the wrong one and an idle one don't`, async () => {
-			for (const [agent, ok] of [[each.good, true], [each.bad, false], [async () => "Done.", false]]) {
+			for (const [agent, ok] of [[each.good, true], [each.bad, false]]) {
 				const fresh = await place.reset(undefined, each.setup);
+				if (ok) assert.equal(each.check({ answer: answerIn("Done."), before: fresh, after: fresh, events: [] }).ok, false, "an idle agent passes");
 				const text = await agent(studio);
 				const verdict = each.check({ answer: answerIn(text), before: fresh, after: await place.read(), events: [] });
 				assert.equal(verdict.ok, ok, verdict.why);

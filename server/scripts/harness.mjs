@@ -63,11 +63,11 @@ export async function sandbox() {
 }
 
 /** One of Tart's own servers. */
-export function startClient(box, { dist = join(SERVER_ROOT, "dist"), env = {}, cwd } = {}) {
-	return stdioClient(process.execPath, [join(dist, "index.js")], { cwd, env: { ...box.env, ...env } });
+export function startClient(box, { dist = join(SERVER_ROOT, "dist"), env = {}, ...options } = {}) {
+	return stdioClient(process.execPath, [join(dist, "index.js")], { ...options, env: { ...box.env, ...env } });
 }
 
-/** Spawns any server and speaks MCP to it over stdio. `endsWithInput` is for one behind a shell, which killing the shell would leave running. */
+/** Spawns any server and speaks MCP to it over stdio. `endsWithInput` has `stop` end its stdin, as for one behind a shell, which killing the shell would leave running. */
 export function stdioClient(file, args, { endsWithInput = false, ...options } = {}) {
 	const child = spawn(file, args, { ...options, stdio: ["pipe", "pipe", "pipe"] });
 	const waiting = new Map();
@@ -151,7 +151,7 @@ export async function untilOwner(client) {
 }
 
 /** Two server processes: `owner` has the bridge, and `session` goes through it. */
-export async function ownerAndSession(t, env) {
+export async function ownerAndSession(t) {
 	const box = await sandbox();
 	const clients = [];
 	t.after(async () => {
@@ -165,15 +165,16 @@ export async function ownerAndSession(t, env) {
 	};
 	const owner = start();
 	await untilOwner(owner);
-	const session = start({ env });
+	const session = start();
 	await session.initialize();
 	return { box, owner, session };
 }
 
-/** An agent on `service` in this process, without a client's stdio. */
+let sandboxes;
+/** An agent on `service` in this process, without a client's stdio. All of them share their threads, as each takes longer to start than most scripts to run. */
 export async function agentOf(service, options = {}) {
-	const [{ codeModeService }, { enhancedService }, { RequestLimits }] = await Promise.all(["codemode/service", "mcp", "limits"].map((name) => import(`../dist/${name}.js`)));
-	const tools = codeModeService(enhancedService(service), options);
+	const [{ codeModeService }, { enhancedService }, { RequestLimits }, { QuickJsExecutor }] = await Promise.all(["codemode/service", "mcp", "limits", "codemode/executor"].map((name) => import(`../dist/${name}.js`)));
+	const tools = codeModeService(enhancedService(service), { executor: (sandboxes ??= new QuickJsExecutor()), ...options });
 	const call = async (name, args, signal) => {
 		const limits = new RequestLimits(signal);
 		try {

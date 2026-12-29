@@ -30,7 +30,8 @@ export async function openStudio(t, windows, { sockets: ownSockets = true } = {}
 		else sockets.get(event.socket)?.terminate();
 	});
 	t.after(close);
-	await until(() => new Set(registry.list().map((tool) => tool.session)).size === windows.length, "the windows to connect");
+	// Long, because a whole suite of these starts at once.
+	await until(() => new Set(registry.list().map((tool) => tool.session)).size === windows.length, "the windows to connect", 40_000);
 	const sessions = windows.map(({ name }) =>
 		registry.list().find((tool) => tool.session.placeName === name.replace(/\.rbxlx?$/, "")).session);
 	/** `ready` is what the agent's own process read from its folder, see LuauFiles.readyChecks. */

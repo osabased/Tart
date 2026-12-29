@@ -6,6 +6,8 @@ export const TARGET = "TartLivePrice";
 const ENOUGH_FOR_P95 = 20;
 const FAILED_IN_A_ROW = 3;
 const ANSWERS_WITHIN_MS = 15_000;
+/** How long until a call into a playtest that is still loading is tried again; the tests shorten it. */
+export const AGAIN = { ms: 250 };
 // By how much a number may grow before it counts as worse.
 const WORSE = { p50: { share: 1.1, by: 1 }, p95: { share: 1.25, by: 3 }, received: { share: 1.05, by: 20 } };
 
@@ -172,7 +174,7 @@ async function onceReady(attempt, check) {
 			return await attempt();
 		} catch (err) {
 			if (tries === 40 || err instanceof Refused) throw err;
-			await Promise.all([sleep(250), check()]);
+			await Promise.all([sleep(AGAIN.ms), check()]);
 		}
 	}
 }
@@ -270,7 +272,7 @@ export async function measure(products, jobs, keeper, roundsOf, say = () => {}) 
 async function answersInTest(product) {
 	const until = Date.now() + ANSWERS_WITHIN_MS;
 	for (const where of [SERVER, client(1)]) {
-		while (!(await product.luau("return true", where).catch(() => false)) && Date.now() < until) await sleep(250);
+		while (!(await product.luau("return true", where).catch(() => false)) && Date.now() < until) await sleep(AGAIN.ms);
 	}
 }
 

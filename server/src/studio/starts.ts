@@ -2,7 +2,8 @@ import { connect, createServer, type Server, type Socket } from "node:net";
 import { log } from "../config.js";
 
 /** The bridges, the live checks and their guard all start Studios on this machine. A pipe is free again however its owner ends. */
-const PIPE = `\\\\.\\pipe\\${process.env.TART_START_PIPE ?? "tart-studio-starts"}`;
+const NAME = process.env.TART_START_PIPE ?? "tart-studio-starts";
+const PIPE = `\\\\.\\pipe\\${NAME}`;
 
 const waitingHere = new Set<Socket>();
 
@@ -42,7 +43,9 @@ export const WAITING_FOR_ITS_TURN = "waiting for its turn to start Studio";
 let starting: Promise<unknown> = Promise.resolve();
 
 /** Runs `start` when all before it are over, on the whole machine. Studios that start together can trade in the same sign-in, and Roblox then signs the person out. */
-export function oneStart<T>(start: () => T | Promise<T>): Promise<T> {
+export async function oneStart<T>(start: () => T | Promise<T>): Promise<T> {
+	// Tests set it empty when none of their Studios is real.
+	if (NAME === "") return start();
 	const mine = starting.then(async () => {
 		const done = await takeTurn().catch((err: Error) => {
 			log("couldn't wait for other programs that start Studio:", err.message);

@@ -263,6 +263,7 @@ return function(options: Options?): any
 		prompt.PromptButtonHoldEnded:Fire(player)
 	end
 	local function showPrompts()
+		if #shown == 0 and not world:FindFirstChildWhichIsA("ProximityPrompt", true) then return end
 		local byKey: { [string]: any } = {}
 		for _, prompt in world:GetDescendants() do
 			if not prompt:IsA("ProximityPrompt") or not prompt.Enabled or not service.Enabled then continue end
@@ -291,6 +292,7 @@ return function(options: Options?): any
 		end
 	end
 	local function hover()
+		if not hovered and not world:FindFirstChildWhichIsA("ClickDetector", true) then return end
 		local ray = camera:ViewportPointToRay(pointer.X, pointer.Y)
 		local hit = cast(world, ray.Origin, ray.Direction * 500, Vector3.zero, { FilterDescendantsInstances = { character } })
 		local detector = hit and hit.Instance:FindFirstChildOfClass("ClickDetector")
@@ -390,10 +392,12 @@ return function(options: Options?): any
 	function mouse.CreateVirtualInput(): any return virtual end
 
 	local fall = 0
+	local halfX: number, halfY: number, halfZ: number = bodyHalf.X, bodyHalf.Y, bodyHalf.Z
 	local function overlaps(at: any): any
+		local x: number, y: number, z: number = at.X, at.Y, at.Z
 		for part, box in boxes do
-			local away, reach = at - box.at, box.half + bodyHalf
-			if math.abs(away.X) >= reach.X or math.abs(away.Y) >= reach.Y or math.abs(away.Z) >= reach.Z then continue end
+			local middle, half = box.at, box.half
+			if math.abs(x - middle.X) >= half.X + halfX or math.abs(y - middle.Y) >= half.Y + halfY or math.abs(z - middle.Z) >= half.Z + halfZ then continue end
 			if part ~= root and part ~= head and part.CanCollide then return part end
 		end
 		return nil

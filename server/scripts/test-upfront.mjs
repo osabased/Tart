@@ -41,6 +41,14 @@ test("a window is told how large a message may be, and a query there reads the r
 	assert.equal(edit.calls.length, 0);
 });
 
+test("a request past the SDK's own 10 MB runs, and one past Tart's limit is refused and the next still answered", async () => {
+	const { client } = servers.code;
+	const run = async (length) => textOf(await client.execute({ code: "return luau.length", luau: "x".repeat(length) }));
+	assert.equal(await run(12_000_000), "12000000");
+	await assert.rejects(run(22_000_000), /that request is 21 MB and Tart takes 20 MB, so nothing ran/);
+	assert.equal(await run(5), "5");
+});
+
 for (const [mode, budget] of Object.entries(UPFRONT_BUDGET)) {
 	test(`the up-front text stays under budget, and keeps its bytes whatever connects (${mode})`, async () => {
 		const { box, client, instructions, first } = servers[mode];
@@ -67,40 +75,29 @@ for (const [mode, budget] of Object.entries(UPFRONT_BUDGET)) {
 // Claude Code cuts a server's instructions there, and says so nowhere.
 const MOST_INSTRUCTIONS = 2_048;
 
-test("an agent that starts in a game with an older Tart's block has the file updated, and is told in full", async (t) => {
+test("an agent that starts in a game with an older Tart's block has the file updated and is told in full, and gets its tools though the bridge never answers", { timeout: 20_000 }, async (t) => {
 	const box = await sandbox();
+	const sockets = [];
+	const silent = createServer((socket) => sockets.push(socket.on("error", () => {}))).listen(box.port, "127.0.0.1");
 	const game = join(box.home, "game");
 	const agents = join(game, "AGENTS.md");
 	mkdirSync(join(game, ".git"), { recursive: true });
 	writeFileSync(agents, "# Mine\n\n<!-- tart:start (old) -->\nold\n<!-- tart:end -->\n");
-	const [first, second] = [startClient(box, { cwd: game }), startClient(box, { cwd: game })];
+	const both = [startClient(box, { cwd: game }), startClient(box, { cwd: game })];
 	t.after(async () => {
-		await Promise.all([first.stop(), second.stop()]);
+		await Promise.all(both.map((client) => client.stop()));
+		for (const socket of sockets) socket.destroy();
+		silent.close();
 		box.remove();
 	});
-	const both = await Promise.all([first.initialize(), second.initialize()]);
-	const instructions = both.map((answer) => answer.instructions).sort((a, b) => b.length - a.length)[0];
+	const [instructions] = (await Promise.all(both.map((client) => client.initialize()))).map((answer) => answer.instructions).sort((a, b) => b.length - a.length);
 	assert.match(instructions, /Go by this:[^]*tart-code-orchestration`: splitting work between agents$/);
 	assert.ok(instructions.length <= MOST_INSTRUCTIONS, `${instructions.length} characters`);
 	assert.match(readFileSync(agents, "utf8"), /^# Mine\n\n<!-- tart:start \d+ [^]*tart-ui[^]*<!-- tart:end -->\n$/);
+	assert.equal((await both[0].request("tools/list")).tools[0].name, "execute");
 });
 
 test("the up-front text names every tool", async () => {
 	const [{ description }] = (await servers.code.client.request("tools/list")).tools;
 	for (const { name, tags } of pluginTools) assert.equal(description.includes(name), !tags?.internal, name);
-});
-
-test("the tool list doesn't wait for the bridge", { timeout: 10_000 }, async (t) => {
-	const box = await sandbox();
-	const sockets = [];
-	const silent = createServer((socket) => sockets.push(socket.on("error", () => {}))).listen(box.port, "127.0.0.1");
-	const client = startClient(box);
-	t.after(async () => {
-		await client.stop();
-		for (const socket of sockets) socket.destroy();
-		silent.close();
-		box.remove();
-	});
-	await client.initialize();
-	assert.equal((await client.request("tools/list")).tools[0].name, "execute");
 });

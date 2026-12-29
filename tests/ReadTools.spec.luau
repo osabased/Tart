@@ -5,7 +5,7 @@ local serde = require("@lune/serde")
 local Serialize = require("../src/plugin/Exec/Serialize")
 local loadPlugin = require("./loadPlugin")
 
-local Lint = loadPlugin("Lib/Lint", { modules = { LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = loadPlugin("Lib/LuauLexer") } }) } })
+local Lint = loadPlugin("Lib/Lint", { modules = { LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = require("./lexer") } }) } })
 
 local Instance = Roblox.Instance
 

@@ -63,8 +63,8 @@ export type Options = {
 	warn: ((...any) -> ())?,
 	-- `_G` for the plugin's modules.
 	globals: { [string]: any }?,
-	-- `task` for the plugin's modules with one of their own, by path.
-	tasks: { [string]: any }?,
+	-- Numbers that modules declare, by path and name, instead of their own.
+	constants: { [string]: { [string]: number } }?,
 	-- Seconds it has been running for.
 	age: number?,
 	-- DescendantAdded, in a playtest.
@@ -264,14 +264,21 @@ function DataModel.new(options: Options): (path: string) -> any
 			return loaded[path]
 		end
 		local source = `{base}/{path}`
-		if not compiled[source] then
+		local constants = (options.constants or {} :: any)[path]
+		local key = if constants then source .. serde.encode("json", constants) else source
+		if not compiled[key] then
 			local file = `{source}.luau`
-			compiled[source] = luau.compile(fs.readFile(if fs.isFile(file) then file else `{source}/init.luau`))
+			local text = fs.readFile(if fs.isFile(file) then file else `{source}/init.luau`)
+			for name, value in constants or {} do
+				local count
+				text, count = string.gsub(text, `(\nlocal {name} = )[%d.]+`, `%1{value}`)
+				assert(count == 1, `{path} declares no number {name}`)
+			end
+			compiled[key] = luau.compile(text)
 		end
 		local env = table.clone(environment)
 		env.script = node(if path == "init.server" then "" else path)
-		env.task = (options.tasks or {} :: any)[path] or env.task
-		local result = luau.load(compiled[source], { debugName = path, environment = env })()
+		local result = luau.load(compiled[key], { debugName = path, environment = env })()
 		loaded[path] = result
 		return result
 	end
