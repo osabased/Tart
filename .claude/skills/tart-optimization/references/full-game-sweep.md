@@ -64,7 +64,7 @@ above skips:
 }
 ```
 
-`tart.Load.Ready` returns how it decided and the seconds it took since Tart connected. Without help that is a guess, `"settled"`:
+`tart.Load.Ready` returns how it decided and the seconds from its call, here right after both sides connected. Without help that is a guess, `"settled"`:
 the appearance has loaded and nothing was added to the character or PlayerGui for 1.5 s. For the
 exact frame, ask the user to add a marker where setup ends, saying which file and line (it costs
 nothing outside a capture), and pass `{ marker = true }`:

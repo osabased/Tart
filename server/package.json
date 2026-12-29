@@ -6,6 +6,9 @@
   "bin": {
     "tart": "dist/index.js"
   },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "build": "tsc",
     "test": "mise run check",

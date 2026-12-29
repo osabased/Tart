@@ -562,7 +562,7 @@ in the repo. Refused when the chat has no Rojo project, as above, or Rojo has no
 ```
 
 The reply is `{ "file": "<absolute path>", "previous": "<what the file held before>" }`, so the
-caller can put it back. With `base`, it is refused unless the file still holds that text: edits were made to Studio's copy,
+caller can put it back. With `base`, it is refused unless the file still holds that text, or `source` already: edits were made to Studio's copy,
 and would take back whatever only the file has. Putting it back has the applied text as `base` for the same reason, and
 `isRestore`, which only changes the words of the refusal.
 
@@ -671,7 +671,7 @@ state folder keeps the process id *and start time* of each window Tart opened, a
 - its title and Studio's `.lock` file still name the file it was opened with
 
 Studio can't be asked whether there is something to save: it says yes to every place a plugin has been in. Instead the
-plugin notes what others did (`Exec/Hands.luau`): steps in the undo history that it didn't make itself, and text typed in a script.
+plugin notes what others did (`Exec/Hands.luau`): steps in the undo history that neither it nor Studio made, and text typed in a script.
 The server asks for that with `peer`, action `others did`. A yes, or no answer, keeps the window open unless the agent passes `discard`.
 
 `tart.sync` serves a Rojo or Rogen project (`server/src/studio/serving.ts`) and has Rojo's plugin connect to it, through `peer`, action
@@ -687,8 +687,8 @@ which touches one only while it holds what Tart may have left there. Properties 
 many can't be set by a plugin, and references between instances would break. The reply names those, and what somebody
 changed in the window. A project that can't be built starts no test.
 
-`open` does the same for a file that is open already. When that isn't enough, or with `discard`, it swaps the window for a new one.
-The old one has to pass everything above, and `open` fails if it doesn't.
+`open` does the same for a window that is out of date. When that isn't enough, or with `discard`, it swaps that window for a new one.
+The old one has to pass everything above, and `open` fails if it doesn't. One that is up to date stays, also with `discard`.
 
 A window stays when the chat that asked for it ends, and `tart_status` says so. Tart doesn't close it by itself, because it
 can't know that nobody wants it: a chat may be picked up again by a new process, what the agent made there is unsaved, and

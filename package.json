@@ -6,6 +6,9 @@
   "bin": {
     "tart": "server/dist/index.js"
   },
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "prepare": "tsc -p server && rojo build plugin.project.json -o Tart.rbxmx"
   },
