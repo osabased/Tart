@@ -74,6 +74,7 @@ class FakeStudio {
 		lookEveryMs: 10,
 		connectWithinMs: 10_000,
 		noPluginMs: 30,
+		unlockWaitMs: 1,
 	};
 }
 

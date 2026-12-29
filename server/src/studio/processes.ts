@@ -16,6 +16,7 @@ const SIGNED_IN_MS = 8_000;
 const ENDED_WITHIN_MS = 15_000;
 // Studio takes more than five seconds to end on a busy computer.
 const GONE_WITHIN_MS = 20_000;
+const UNLOCK_TRIES = 10;
 
 /** A process by what no other ever shares: its number goes to another once it is gone, its start doesn't. */
 export interface Started {
@@ -207,9 +208,18 @@ export function lockedBy(file: string): number | undefined {
 	}
 }
 
-/** Studio takes whoever has the number in a lock next for another editor, so one that is ended mustn't leave its own. */
-export async function removeLock(file: string): Promise<void> {
-	const id = lockedBy(file);
-	// Windows can hold on to it for a moment after its Studio is gone. It only tries again for what it takes for a folder.
-	if (id === undefined || !isAlive(id)) await rm(`${file}.lock`, { force: true, recursive: true, maxRetries: 10, retryDelay: 50 });
+/** Studio takes whoever has the number in a lock next for another editor, so one that is ended mustn't leave its own. `gone` is a number that is no Studio's any more, whatever else has it. */
+export async function removeLock(file: string, gone?: number, waitMs = 50): Promise<void> {
+	for (let tries = 1; ; tries += 1) {
+		// Asked before each try, as another Studio may have opened the file since.
+		const id = lockedBy(file);
+		if (id !== undefined && id !== gone && isAlive(id)) return;
+		try {
+			return await rm(`${file}.lock`, { force: true });
+		} catch (err) {
+			// Windows can hold on to it for a moment after its Studio is gone. Each wait is longer, 2.75 s in all.
+			if (tries > UNLOCK_TRIES) throw err;
+		}
+		await sleep(tries * waitMs);
+	}
 }

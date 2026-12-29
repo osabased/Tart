@@ -33,8 +33,8 @@ export function copiesOf(file: string): { opened: string; played: string } {
 }
 
 export function build(project: string, tools = process.env.PATH): Promise<PlaceFile> {
-	const folder = join(config.stateDir, PLACES);
-	mkdirSync(folder, { recursive: true });
+	mkdirSync(join(config.stateDir, PLACES), { recursive: true });
+	const folder = realpathSync.native(join(config.stateDir, PLACES));
 	// A local place is known by its file's name, its saved libraries too, so each project keeps one of its own.
 	const own = `${sanitizeName(nameOf(project))}-${ownHash(project)}`;
 	const built = join(folder, `${own}.${randomUUID()}.new.rbxl`);
@@ -76,7 +76,7 @@ export async function findPlace(asked: unknown, folder = process.cwd()): Promise
 		path = join(path, "default.project.json");
 		if (!existsSync(path)) throw new Error(`There is no default.project.json in ${dirname(path)}. ${TAKES}`);
 	}
-	// Studio goes by the real name, in its title and in its lock.
+	// Studio goes by the real name, in its title and in its lock, as `build` does.
 	const file = realpathSync.native(path);
 	if (/\.project\.json$/i.test(file)) return build(file);
 	if (!/\.rbxlx?$/i.test(file) || !statSync(file).isFile()) throw new Error(`"${asked}" is neither. ${TAKES}`);
@@ -98,7 +98,10 @@ export function clearBuild(file: string, was: string | undefined): string | unde
 		rmSync(file, { force: true });
 		return undefined;
 	}
-	const kept = file.replace(/\.rbxl$/i, ` saved ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}.rbxl`);
+	const name = `${file.replace(/\.rbxl$/i, "")} saved ${new Date().toISOString().slice(0, 19).replace(/[T:]/g, "-")}`;
+	let kept = `${name}.rbxl`;
+	// A rename replaces what has that name without a word.
+	for (let copy = 2; existsSync(kept); copy += 1) kept = `${name} ${copy}.rbxl`;
 	renameSync(file, kept);
 	return kept;
 }
