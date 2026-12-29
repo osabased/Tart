@@ -790,6 +790,10 @@
           },
           "type": "array"
         },
+        "stop": {
+          "description": "End the playtest this started once it has measured. Without it the test stays open for more.",
+          "type": "boolean"
+        },
         "targets": {
           "description": "What to hammer. Each runs as its own capture, one after another. Optional when observe is given.",
           "items": {

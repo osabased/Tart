@@ -191,6 +191,10 @@ Tool.Definition = {
 				maximum = 8,
 			},
 			ready = Arguments.ready,
+			stop = {
+				type = "boolean",
+				description = "End the playtest this started once it has measured. Without it the test stays open for more.",
+			},
 		},
 	},
 	tags = { title = "Profile Scripts", destructive = true },
@@ -269,7 +273,7 @@ local function measure(arguments: any, marker: Profile.Marker?): ({ string }, bo
 		table.insert(parts, body)
 		failed = failed or hammerFailed
 	end
-	if Profile.LastBuffer and (observe or arguments.targets) then
+	if Profile.LastBuffer and (observe or arguments.targets) and not arguments.stop then
 		table.insert(
 			parts,
 			'The last capture is still held here: run_luau with vm = "plugin" in this context can reopen it with '
@@ -330,7 +334,7 @@ local function findLag(player: number): (string, boolean)
 	return Verdict.Describe(sides.server, sides.client), false
 end
 
-local function orchestrate(arguments: any): Result
+local function measureInTest(arguments: any, onStarted: () -> ()): Result
 	local isVerdict = wantsVerdict(arguments)
 	local problem, totalSeconds = checkLoad(arguments)
 	if problem then
@@ -356,9 +360,10 @@ local function orchestrate(arguments: any): Result
 	local reachable: number? = nil
 	if started then
 		local launched = Session.Launch({ players = math.max(arguments.players or 1, player or 1), ready = arguments.ready })
+		if launched.open then onStarted() end
 		if launched.problem then return Reply.Fail(launched.problem) end
 		reachable = launched.player
-		table.insert(notes, 'the playtest is still open: playtest { action = "stop" } ends it')
+		if not arguments.stop then table.insert(notes, 'the playtest is still open: playtest { action = "stop" } ends it') end
 	else
 		if installed then
 			table.insert(notes, "LibMP is in the place now, but the playtest that was already running started without it")
@@ -387,6 +392,8 @@ local function orchestrate(arguments: any): Result
 		top = arguments.top,
 		dump = arguments.dump,
 		name = arguments.name,
+		-- The capture goes with the test.
+		stop = arguments.stop and started,
 	}, totalSeconds + 60)
 
 	if not reached then
@@ -399,6 +406,17 @@ local function orchestrate(arguments: any): Result
 		table.insert(body, `-- {table.concat(notes, "\n-- ")}`)
 	end
 	return Reply.Text(table.concat(body, "\n\n"), result.isError == true)
+end
+
+local function orchestrate(arguments: any): Result
+	-- Another test can start while this one waits, so only the one it started itself counts.
+	local hasStarted = false
+	local result = measureInTest(arguments, function() hasStarted = true end)
+	if arguments.stop and hasStarted and Session.IsRunning() then
+		local problem = Session.Stop()
+		if problem then return Reply.Text(`{table.concat(Reply.Texts(result), "\n\n")}\n\n-- the playtest didn't end: {problem}`, true) end
+	end
+	return result
 end
 
 function Tool.Run(arguments: any): Result

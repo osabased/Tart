@@ -182,6 +182,42 @@ Spec["profile_scripts hands memory to the live context and allows its seconds"] 
 	assert(Tool.Run({ memory = 121 }).isError and Tool.Run({ memory = -1 }).isError)
 end
 
+Spec["profile_scripts with stop ends the test that it started, and no other"] = function()
+	local Live = profileScripts(false, { Profile = { LastBuffer = {}, Observe = function(): string return "measured" end } })
+	for _, case in { { stop = true, isOpen = false }, { stop = false, isOpen = false }, { stop = true, isOpen = true } } do
+		local isOpen, stops = case.isOpen, 0
+		local Tool = profileScripts(true, {
+			Session = {
+				IsRunning = function(): boolean return isOpen end,
+				Await = function() end,
+				Launch = function(): any isOpen = true return { open = true, player = 1 } end,
+				Stop = function(): nil isOpen = false stops += 1 return nil end,
+			},
+			Bridge = { Invoke = function(_: string, arguments: any): (boolean, any) return true, Live.Run(arguments) end },
+		})
+		local text = Tool.Run({ observe = {}, stop = case.stop }).content[1].text
+		local shouldStop = case.stop and not case.isOpen
+		assert(stops == (if shouldStop then 1 else 0), `{stops} stops`)
+		assert((string.find(text, "still open", 1, true) ~= nil) == (not case.stop and not case.isOpen), text)
+		assert((string.find(text, "can reopen it", 1, true) == nil) == shouldStop, text)
+	end
+end
+
+Spec["profile_scripts with stop leaves a test that another started while it set up"] = function()
+	local isOpen, stops = false, 0
+	local Tool = profileScripts(true, {
+		Profile = { Find = function(): any return nil end, Install = function(): (any, string?) isOpen = true return {}, nil end },
+		Session = {
+			IsRunning = function(): boolean return isOpen end,
+			Await = function() end,
+			Stop = function(): nil stops += 1 return nil end,
+		},
+		Bridge = { Invoke = function(): (boolean, any) return true, { content = { { text = "measured" } } } end },
+	})
+	assert(not Tool.Run({ observe = {}, stop = true, installLibMP = true }).isError)
+	assert(stops == 0, "it ended a test that isn't its own")
+end
+
 Spec["profile_scripts with no options asks both sides, and says which one failed"] = function()
 	for _, failing in { "none", "server", "client" } do
 		local asked: { [string]: any } = {}

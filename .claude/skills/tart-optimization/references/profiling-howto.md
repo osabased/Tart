@@ -267,7 +267,8 @@ How to read it:
 
 ### Digging deeper
 
-The last capture stays in memory in the VM that took it. After `profile_scripts`, read it with
+The last capture stays in memory in the VM that took it, until the playtest ends, so leave `stop` out of
+the `profile_scripts` call. After `profile_scripts`, read it with
 `run_luau { context = "server", vm = "plugin" }`. After `Hammer` or `Observe` in a timeline event, leave
 `vm` out.
 
