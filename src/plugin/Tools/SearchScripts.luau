@@ -51,10 +51,6 @@ Tool.Definition = {
 				type = "string",
 				description = 'Dotted path to look under, like "ServerScriptService". Defaults to the whole place.',
 			},
-			listOnly = {
-				type = "boolean",
-				description = "Only the path, class and size of each script, or of each that has the query.",
-			},
 			contextLines = {
 				type = "integer",
 				description = "Lines of source to show around each hit, instead of small scripts whole.",
@@ -411,7 +407,6 @@ type Arguments = {
 	pattern: string?,
 	scripts: { string }?,
 	root: string?,
-	listOnly: boolean?,
 	contextLines: number?,
 	maxResults: number?,
 	drift: boolean?,
@@ -458,7 +453,7 @@ function Tool.Run(arguments: Arguments): Result
 
 	local query: string? = arguments.query or arguments.pattern
 	if not query or query == "" then
-		local show = if arguments.listOnly then showSizes elseif named and #named > 0 then showWhole else showPlace
+		local show = if named and #named > 0 then showWhole else showPlace
 		show(reads, out)
 		return answer()
 	end
@@ -497,15 +492,11 @@ function Tool.Run(arguments: Arguments): Result
 			read.ranges = parts[read.instance]
 			isPart = isPart or #read.ranges > 0
 		end
-		local show = if not arguments.listOnly and (isPart or totalOf(called) <= FOUND_WHOLE_CHARS) then showWhole else showSizes
+		local show = if isPart or totalOf(called) <= FOUND_WHOLE_CHARS then showWhole else showSizes
 		show(called, out)
 		return answer()
 	end
 
-	if arguments.listOnly then
-		showSizes(matching, out)
-		return answer()
-	end
 	if not arguments.contextLines and not arguments.maxResults then
 		-- One large script that matches too is no reason to cut the small ones.
 		local small: { Read }, large: { Read } = {}, {}

@@ -291,10 +291,6 @@
           "description": "Only lines matching this Luau string pattern (not a regex).",
           "type": "string"
         },
-        "onlyNew": {
-          "description": "Only lines logged since your last get_logs of that context, whatever it showed.",
-          "type": "boolean"
-        },
         "player": {
           "description": "Which test client, 1-based. Only meaningful with context client.",
           "maximum": 8,
@@ -1074,10 +1070,6 @@
         },
         "drift": {
           "description": "Skip searching and instead report every script whose source no longer matches the file Rojo syncs it from. Answers \"is Studio showing me the same code as the repo\" in one call.",
-          "type": "boolean"
-        },
-        "listOnly": {
-          "description": "Only the path, class and size of each script, or of each that has the query.",
           "type": "boolean"
         },
         "maxResults": {
