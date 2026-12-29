@@ -73,8 +73,10 @@ export class Roblox {
 	label = "roblox";
 	#id;
 
-	constructor(client = stdioClient(...ROBLOX_COMMAND)) {
+	/** `lookEveryMs` is how often it looks for the window. */
+	constructor(client = stdioClient(...ROBLOX_COMMAND), { lookEveryMs = 500 } = {}) {
 		this.client = client;
+		this.lookEveryMs = lookEveryMs;
 	}
 
 	async open() {
@@ -89,7 +91,7 @@ export class Roblox {
 	}
 
 	async connect(waitMs) {
-		for (const until = Date.now() + waitMs; !(this.#id = await this.#fixture()); await sleep(500)) {
+		for (const until = Date.now() + waitMs; !(this.#id = await this.#fixture()); await sleep(this.lookEveryMs)) {
 			if (Date.now() > until) throw new Refused(`Roblox's server doesn't list ${FIXTURE}. Is "Enable Studio as MCP server" on?`);
 		}
 		const name = await this.luau("return game.Name");
