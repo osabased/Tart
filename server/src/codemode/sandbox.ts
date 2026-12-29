@@ -6,7 +6,8 @@ import { snippetWords } from "../results.js";
 import { RunState, type FromSandbox, type Outcome, type Reply, type Script } from "./thread.js";
 import { PACK_JS, unpack } from "./wire.js";
 
-const MEMORY_LIMIT = 64 * 1024 * 1024; // 64 MiB per isolate
+/** What QuickJS counts of a script's memory, which misses the size of most blocks. The worker's MOST_PAGES holds for all of it. */
+const MEMORY_LIMIT = 64 * 1024 * 1024;
 /** A quarter of what this thread's own stack has room for, so running out is an error the script can catch. */
 const STACK_LIMIT = 256 * 1024;
 /** More at once is a loop that forgot to await. */
@@ -320,7 +321,7 @@ export class Sandbox {
 	private readonly resume: QuickJSHandle;
 	private over = false;
 
-	constructor(quickJs: QuickJSWASMModule, private readonly send: (message: FromSandbox) => void) {
+	constructor(private readonly quickJs: QuickJSWASMModule, private readonly send: (message: FromSandbox) => void) {
 		this.runtime = quickJs.newRuntime();
 		this.runtime.setMemoryLimit(MEMORY_LIMIT);
 		this.runtime.setMaxStackSize(STACK_LIMIT);
@@ -539,6 +540,8 @@ export class Sandbox {
 	/** What was thrown, in words. The line comes last, since hints go by how an error begins. */
 	private describe(thrown: QuickJSHandle): string {
 		const dumped = this.vm.dump(thrown);
+		// With no room left even for its error, QuickJS throws null.
+		if (dumped === null && this.quickJs.getWasmMemory().buffer.byteLength > MEMORY_LIMIT) return "InternalError: out of memory";
 		if (typeof dumped !== "object" || dumped === null) return String(dumped);
 		const record = dumped as { name?: unknown; message?: unknown; stack?: unknown };
 		const name = typeof record.name === "string" ? record.name : "Error";

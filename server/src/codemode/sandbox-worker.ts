@@ -6,15 +6,24 @@ import { Sandbox } from "./sandbox.js";
 import type { FromSandbox, ToSandbox } from "./thread.js";
 
 // Node has it, but its types leave it to the browser's.
-const { WebAssembly } = globalThis as unknown as { WebAssembly: { compile(bytes: Uint8Array): Promise<object> } };
+const { WebAssembly } = globalThis as unknown as {
+	WebAssembly: { compile(bytes: Uint8Array): Promise<object>; Memory: new (pages: { initial: number; maximum: number }) => object };
+};
 const quickJsPath = createRequire(import.meta.url).resolve("quickjs-emscripten");
 const wasmPath = createRequire(quickJsPath).resolve("@jitl/quickjs-wasmfile-release-sync/wasm");
 // Compiled once: every script gets an instance of its own, and compiling for each costs more than the script does.
-const variant = newVariant(RELEASE_SYNC, { wasmModule: await WebAssembly.compile(readFileSync(wasmPath)) });
+const wasmModule = await WebAssembly.compile(readFileSync(wasmPath));
+/** 256 MiB in pages of 64 KiB. */
+const MOST_PAGES = 4096;
+/** What the module itself asks to start with. */
+const FIRST_PAGES = 256;
 
 const port = parentPort!;
 const send = (message: FromSandbox): void => port.postMessage(message);
-const ready = async () => new Sandbox(await newQuickJSWASMModule(variant), send);
+const ready = async () => {
+	const wasmMemory = new WebAssembly.Memory({ initial: FIRST_PAGES, maximum: MOST_PAGES });
+	return new Sandbox(await newQuickJSWASMModule(newVariant(RELEASE_SYNC, { wasmModule, wasmMemory })), send);
+};
 
 let next = ready();
 let current: Sandbox | undefined;
