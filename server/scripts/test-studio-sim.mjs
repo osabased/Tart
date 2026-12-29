@@ -15,6 +15,7 @@ const { PLAYTEST, ownerAndSession, textOf, until, wait } = await import("./harne
 const { nextCallId } = await import("../dist/bridge/calls.js");
 const { RequestLimits } = await import("../dist/limits.js");
 const { runPlaytestOnce } = await import("../dist/playtest-run.js");
+const { queryCode } = await import("../dist/query.js");
 
 /** What follows an error whose variables nobody asked for. */
 const HINT = process.platform === "win32" ? "\nplaytest's variables: true shows its variables" : "";
@@ -45,6 +46,34 @@ test("the plugin and the server write and read the same peer frames", { skip }, 
 	assert.deepEqual(read, [
 		{ number: 12, body: say.gone }, { number: 12, body: say.moved }, { number: 12, body: say.socket(url), url }, { number: 12, body: payload }, { body: "" },
 	]);
+});
+
+test("the Luau of a query finds what it asks for", { skip }, () => {
+	const queries = {
+		place: { class: "BasePart" },
+		root: { root: "Workspace.Map" },
+		none: { root: "Workspace.Map.Lamp", scope: "children", class: ["Part", "Sky"] },
+		excluded: { root: "Workspace", exclude: ["Workspace.Map.Lamp"], count: true },
+		twice: { roots: ["Workspace.Map", "Workspace", "Lighting"], count: true },
+		self: { roots: ["Lighting", "Lighting"], scope: "self", fields: ["Name", "Nmae"] },
+		name: { root: "Workspace", name: "Lamp" },
+		tag: { class: "PointLight", tag: "Lit", fields: ["attributes", "tags"] },
+		plain: { name: "Lamp", fields: ["attributes", "tags"] },
+	};
+	const codes = Object.fromEntries(Object.entries(queries).map(([name, args]) => [name, queryCode(args)]));
+	const { stdout, stderr } = spawnSync("lune", ["run", "tests/sim/Queries", JSON.stringify(codes)], { cwd: root, encoding: "utf8" });
+	assert.equal(stderr, "");
+	const answers = JSON.parse(stdout);
+	const paths = ({ rows }) => rows.map(({ path }) => path.replace("Workspace.Map.", "")).sort();
+	assert.deepEqual([answers.place.total, paths(answers.place)], [2, ["Floor", "Lamp"]], "Studio's own services with the place's");
+	assert.deepEqual([answers.root.total, paths(answers.root)], [3, ["Floor", "Lamp", "Lamp.Glow"]]);
+	assert.equal(answers.none.total, 0);
+	assert.deepEqual(answers.excluded, { total: 2, counts: { Folder: 1, Part: 1 } });
+	assert.deepEqual(answers.twice, { total: 5, counts: { Folder: 1, Part: 2, PointLight: 1, Sky: 1 } });
+	assert.deepEqual(answers.self, { total: 1, rows: [{ path: "Lighting", Name: "Lighting" }], noValue: ["Nmae"] });
+	assert.deepEqual([answers.name.total, paths(answers.name)], [1, ["Lamp"]]);
+	assert.deepEqual(answers.tag, { total: 1, rows: [{ path: "Workspace.Map.Lamp.Glow", attributes: { Watts: 9 }, tags: ["Lit"] }] });
+	assert.deepEqual(answers.plain, { total: 1, rows: [{ path: "Workspace.Map.Lamp" }], noValue: ["attributes", "tags"] });
 });
 
 describe("simulated Studios", { concurrency: 3 }, () => {

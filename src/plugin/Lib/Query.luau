@@ -101,6 +101,14 @@ local COMPUTED_FIELDS: { [string]: FieldReader } = {
 		if not instance:IsA("LuaSourceContainer") then return nil end
 		return Query.CountLines(Query.ReadSource(instance :: LuaSourceContainer))
 	end;
+	attributes = function(instance: Instance): any
+		local attributes: { [string]: any } = instance:GetAttributes()
+		return if next(attributes) ~= nil then attributes else nil
+	end;
+	tags = function(instance: Instance): any
+		local tags: { string } = instance:GetTags()
+		return if #tags > 0 then tags else nil
+	end;
 }
 
 local function selectServices(isWanted: (className: string, service: Instance) -> boolean): { Instance }
@@ -218,7 +226,7 @@ function Query.Scripts(root: Instance, skipTag: string?): ({ Instance }, number)
 	return scripts, skippedCount
 end
 
--- Property names (plus computed path and lines) in the array part, name = function(instance) in the hash part.
+-- Property names (plus computed path, lines, attributes and tags) in the array part, name = function(instance) in the hash part.
 function Query.Rows(instances: { Instance }, fields: { [any]: any }): { Row }
 	local builtFields: { Field } = buildFields(fields)
 	local rows: { Row } = table.create(#instances)

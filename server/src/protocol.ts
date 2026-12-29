@@ -102,6 +102,8 @@ export type ToolResult = {
 	notice?: string;
 	/** From a tool that restarted the playtest its call was about: the new one, which its caller means from then on. */
 	test?: string;
+	/** How far `get_logs` read a log, by the log's id. Taken out before the agent sees the reply. */
+	readTo?: Record<string, number>;
 };
 
 /** JSON-RPC error codes. -32000 and below are ours. */
@@ -278,6 +280,7 @@ function withFlags(result: ToolResult, sent: ToolResult): ToolResult {
 	if (sent.libsSynced === true) result.libsSynced = true;
 	if (typeof sent.notice === "string") result.notice = sent.notice;
 	if (typeof sent.test === "string") result.test = sent.test;
+	if (typeof sent.readTo === "object") result.readTo = sent.readTo;
 	return result;
 }
 

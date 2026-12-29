@@ -8,6 +8,8 @@ export type Result = {
 	isError: boolean?,
 	-- What wasn't done as asked, for a script that doesn't return the text.
 	notice: string?,
+	-- How far a log was read, by its id. The server keeps it for the chat's next get_logs, and the agent never sees it.
+	readTo: { [string]: number }?,
 }
 
 local Reply = {}

@@ -627,6 +627,9 @@ timeline adds to the same sheet. `capture_view`'s job is only the layout of its 
 A result's `notice` is what wasn't done as asked. The text has it too; the server adds it to the reply of a script that
 returned something else.
 
+A `get_logs` result's `readTo` is how far it read that log, by the log's id (`{ [id] = cursor }`). The server takes it out,
+keeps it for that chat, and sends all it has as `_readTo` when a later call asks for `onlyNew`.
+
 A file's name has the number of the Studio process that wrote it. The server asks Windows which process is at the other end of
 the DataModel's own connection, so pictures that several Studios take at one moment aren't mixed up. A client that Studio
 refused a socket has only its window's link, which doesn't tell: its picture is taken when just one process wrote one then,

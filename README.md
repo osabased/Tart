@@ -105,7 +105,7 @@ In a script, every tool is `await tart.<name>(args)`.
 | Read and change | |
 |---|---|
 | `run_luau` | Runs Luau in the editor, or on the server or a client of a playtest. |
-| `query` | Finds instances by class and returns the path of each with the fields you name, or only a count. |
+| `query` | Finds instances by class, name or tag and returns the path of each with the fields you name, or only a count. |
 | `get_tree` | Shows what is under an instance, with similar siblings on one line. |
 | `search_scripts` | Lists, searches and reads the place's scripts. `drift: true` compares Studio with the files on disk. |
 | `tart.Edit` | In Luau, finds and replaces in a script: `tart.Edit("ServerScriptService.Shop", {{"price = 5", "price = 6"}})`. |
