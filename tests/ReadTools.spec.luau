@@ -255,29 +255,6 @@ Spec["search_scripts reads what the editor holds, and of the scripts it names on
 	expect(table.concat(asked, " "), "Fish")
 end
 
-Spec["search_scripts reads the lines asked for of each script it names, numbered"] = function()
-	local place = makeShops()
-	local function search(scripts: { string }, more: any?): string
-		local arguments: any = more or {}
-		arguments.scripts = scripts
-		return textOf(loadTool("SearchScripts", place).Run(arguments))
-	end
-	local shop, fish = "=== ServerScriptService.Shop (Script, 67 characters)", "=== ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)"
-	expect(search({ "ServerScriptService.Shop:2-4" }), `{shop}, lines 2-4 of 5\n2: function Shop.sell(fish)\n3: \treturn 1\n4: end`)
-	expect(
-		search({ "Shop:1", "Fish:1", "Shop:4-" }),
-		`{shop}, lines 1-1 of 5\n1: local Shop = \{}\n{shop}, lines 4-5 of 5\n4: end\n5: return Shop\n{fish}, lines 1-1 of 1\n1: return \{ 'Cod' }`
-	)
-	expect(search({ "Shop:4-99", "Fish:7-9" }), `{shop}, lines 4-5 of 5\n4: end\n5: return Shop\n{fish}: it has only 1 line(s)`)
-	expect(search({ "Shop:3-", }, { query = "Shop", contextLines = 0 }), "ServerScriptService.Shop (Script, 67 characters)\n5: return Shop")
-	expect(search({ "Fish:0" }), `{fish}, lines 1-1 of 1\n1: return \{ 'Cod' }`)
-	expect(search({ "Shop:5-4" }), `{shop}, lines 4-5 of 5\n4: end\n5: return Shop`)
-	expect(search({ "Fish:1", "Fish" }), `{fish}\nreturn \{ 'Cod' }`)
-	make("Script", "Shop:2", place.shop).Source = "-- its own name"
-	expect(search({ "Shop:2" }), "=== ServerScriptService.Shop.Shop:2 (Script, 15 characters)\n-- its own name")
-	expect(search({ "Shop:9:1" }), "no script is called Shop:9:1, or is in something called that")
-end
-
 Spec["search_scripts past its lines names only so many of the scripts that match"] = function()
 	local place = makePlace()
 	for index = 1, 100 do
@@ -348,7 +325,6 @@ end
 Spec["search_scripts takes a query that no script has for the name of one"] = function()
 	local place = makeShops()
 	local function search(query: string, scripts: { string }?): string return textOf(loadTool("SearchScripts", place).Run({ query = query, scripts = scripts })) end
-	expect(search("Library:2-3"), "no script under the place matched, but this is called that:\n=== ReplicatedStorage.Shared.Library (ModuleScript, 19000 characters), lines 2-3 of 1000\n2: local x = 1 -- Cod\n3: local x = 1 -- Cod")
 	expect(search("Fish", { "Fish" }), "no script under the place matched")
 	expect(search("ServerScriptService.Shop"), "no script under the place matched, but this is called that:\n=== ServerScriptService.Shop (Script, 67 characters)\nlocal Shop = {}\nfunction Shop.sell(fish)\n\treturn 1\nend\nreturn Shop")
 	expect(search("Library"), "no script under the place matched, but this is called that:\nReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)")

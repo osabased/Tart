@@ -1091,7 +1091,7 @@
           "type": "string"
         },
         "scripts": {
-          "description": "Names or paths of scripts to read whole, or with query to look in. Name:120-180, Name:120 or Name:120- takes only those lines, numbered.",
+          "description": "Names or paths of scripts to read whole, or with query to look in.",
           "items": {
             "type": "string"
           },

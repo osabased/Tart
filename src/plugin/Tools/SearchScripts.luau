@@ -38,7 +38,7 @@ Tool.Definition = {
 			scripts = {
 				type = "array",
 				items = { type = "string" },
-				description = "Names or paths of scripts to read whole, or with query to look in. Name:120-180, Name:120 or Name:120- takes only those lines, numbered.",
+				description = "Names or paths of scripts to read whole, or with query to look in.",
 			},
 			pattern = { type = "string", description = "The same as query." },
 			drift = {
@@ -139,9 +139,7 @@ local function splitLines(source: string): { string }
 	return string.split(normalizedSource, "\n")
 end
 
-type Range = { first: number, last: number }
--- `ranges` are the only lines asked for, unless there are none.
-type Read = { instance: Instance, path: string, className: string, source: string, ranges: { Range } }
+type Read = { instance: Instance, path: string, className: string, source: string }
 -- Where the text has what is looked for, or nil. Raises for a pattern that is malformed there.
 type Finder = (text: string) -> number?
 
@@ -257,54 +255,31 @@ local function linesWith(find: Finder, read: Read, isAnchored: boolean, isByLine
 	return found
 end
 
-local function isAsked(read: Read, number: number): boolean
-	for _, range in read.ranges do
-		if number >= range.first and number <= range.last then return true end
-	end
-	return #read.ranges == 0
-end
-
 type Listed = { instance: Instance, path: string, name: string }
 
--- Fills `rangesOf` with the lines that were asked for of each: none for a whole one.
-local function chooseNamed(scripts: { Instance }, names: { string }, rangesOf: { [Instance]: { Range } }): ({ Instance }?, string?)
+local function chooseNamed(scripts: { Instance }, names: { string }): ({ Instance }?, string?)
 	local listed: { Listed } = {}
 	for _, instance in scripts do
 		table.insert(listed, { instance = instance, path = instance:GetFullName(), name = instance.Name })
 	end
 	local chosen: { Instance } = {}
 	for _, given in names do
+		local name: string = string.gsub(string.gsub(given, "^game%.", ""), "^workspace%.", "Workspace.")
 		local isKnown: boolean = false
-		local function choose(range: Range?, isIt: (script: Listed) -> boolean)
+		local function choose(isIt: (script: Listed) -> boolean)
 			for _, script in listed do
 				if not isIt(script) then continue end
 				isKnown = true
-				local ranges = rangesOf[script.instance]
-				if not ranges then table.insert(chosen, script.instance) end
-				if not ranges or not range then
-					rangesOf[script.instance] = { range }
-				elseif #ranges > 0 then
-					table.insert(ranges, range)
-				end
+				if not table.find(chosen, script.instance) then table.insert(chosen, script.instance) end
 			end
 		end
-		local function find(called: string, range: Range?)
-			local name: string = string.gsub(string.gsub(called, "^game%.", ""), "^workspace%.", "Workspace.")
-			choose(range, function(script)
-				return script.path == name or script.name == name or string.sub(script.path, -#name - 1) == `.{name}`
-			end)
-			if isKnown then return end
-			choose(range, function(script)
+		choose(function(script)
+			return script.path == name or script.name == name or string.sub(script.path, -#name - 1) == `.{name}`
+		end)
+		if not isKnown then
+			choose(function(script)
 				return string.find(`.{script.path}`, `.{name}.`, 1, true) ~= nil
 			end)
-		end
-		find(given)
-		-- Second, since a script's own name may end like this.
-		local called, first, dash, last = string.match(given, "^(.+):(%d+)(%-?)(%d*)$")
-		if called and not isKnown then
-			local from: number = tonumber(first) :: number
-			local to: number = tonumber(last) or (if dash == "" then from else math.huge)
-			find(called, { first = math.max(math.min(from, to), 1), last = math.max(from, to, 1) })
 		end
 		if not isKnown then return nil, `no script is called {given}, or is in something called that` end
 	end
@@ -323,29 +298,8 @@ local function heading(read: Read): string
 	return `{read.path} ({read.className}, {#read.source} characters)`
 end
 
-local function showRanges(read: Read, out: { string })
-	local lines: { string } = splitLines(read.source)
-	local count: number = Query.CountLines(read.source)
-	for _, range in read.ranges do
-		if range.first > count then
-			table.insert(out, `=== {heading(read)}: it has only {count} line(s)`)
-			continue
-		end
-		local last: number = math.min(range.last, count)
-		table.insert(out, `=== {heading(read)}, lines {range.first}-{last} of {count}`)
-		for number = range.first, last do
-			table.insert(out, `{number}: {lines[number]}`)
-		end
-	end
-end
-
--- Whole, or as much of each as was asked for.
 local function showWhole(reads: { Read }, out: { string })
 	for _, read in reads do
-		if #read.ranges > 0 then
-			showRanges(read, out)
-			continue
-		end
 		table.insert(out, `=== {heading(read)}`)
 		table.insert(out, (string.gsub(string.gsub(read.source, "\r\n", "\n"), "%s+$", "")))
 	end
@@ -428,16 +382,15 @@ function Tool.Run(arguments: Arguments): Result
 
 	local scripts: { Instance } = Query.Scripts(root)
 	local named: { string }? = arguments.scripts
-	local rangesOf: { [Instance]: { Range } } = {}
 	if named and #named > 0 and #scripts > 0 then
-		local chosen, problem = chooseNamed(scripts, named, rangesOf)
+		local chosen, problem = chooseNamed(scripts, named)
 		if not chosen then return Reply.Fail(problem :: string) end
 		scripts = chosen
 	end
 	local reads: { Read } = {}
 	-- As the editor has it, which is what tart.Edit looks for text in.
 	local unreadable: number = readEach(scripts, Query.ReadSource, function(instance, source)
-		table.insert(reads, { instance = instance, path = instance:GetFullName(), className = instance.ClassName, source = source, ranges = rangesOf[instance] or {} })
+		table.insert(reads, { instance = instance, path = instance:GetFullName(), className = instance.ClassName, source = source })
 	end)
 	local out: { string } = {}
 	local function answer(): Result
@@ -467,9 +420,6 @@ function Tool.Run(arguments: Arguments): Result
 		for _, read in reads do
 			Scope.Breathe()
 			local found = linesWith(way.find, read, isAnchored, way.isByLine == true)
-			for number in found do
-				if not isAsked(read, number) then found[number] = nil end
-			end
 			if not next(found) then continue end
 			table.insert(matching, read)
 			linesOf[read] = found
@@ -480,19 +430,14 @@ function Tool.Run(arguments: Arguments): Result
 	end
 	if #matching == 0 then
 		local isScoped: boolean = named ~= nil and #named > 0
-		local parts: { [Instance]: { Range } } = {}
-		local chosen = if isScoped then nil else chooseNamed(scripts, { query }, parts)
+		local chosen = if isScoped then nil else chooseNamed(scripts, { query })
 		table.insert(out, `no script under {if root == game then "the place" else root:GetFullName()} matched{if chosen then ", but this is called that:" else ""}`)
 		if isCutShort then table.insert(out, "-- .* .+ .- stayed within one line; put a newline in the query to match across lines") end
 		local called: { Read } = {}
-		local isPart: boolean = false
 		for _, read in reads do
-			if not chosen or not table.find(chosen, read.instance) then continue end
-			table.insert(called, read)
-			read.ranges = parts[read.instance]
-			isPart = isPart or #read.ranges > 0
+			if chosen and table.find(chosen, read.instance) then table.insert(called, read) end
 		end
-		local show = if isPart or totalOf(called) <= FOUND_WHOLE_CHARS then showWhole else showSizes
+		local show = if totalOf(called) <= FOUND_WHOLE_CHARS then showWhole else showSizes
 		show(called, out)
 		return answer()
 	end
