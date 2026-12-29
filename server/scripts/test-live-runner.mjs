@@ -1,5 +1,5 @@
 // The live runner end to end: its own process and server, against a simulated Studio playing the fixture.
-import test, { describe } from "node:test";
+import test, { after, describe } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -23,18 +23,22 @@ import { GB, Work, lasting, windowsFor } from "./live/work.mjs";
 import { sandbox } from "./harness.mjs";
 import { root, simulate, skip } from "./simulate.mjs";
 
+const running = new Set();
+
 /** Runs the runner with `args` against one simulated window. */
-async function live(t, args, { name = "TartLiveFixture.rbxl", broken } = {}) {
+async function live(args, { broken } = {}) {
 	const box = await sandbox();
 	const token = randomBytes(32).toString("hex");
 	writeFileSync(join(box.home, "token"), token);
 	const runner = spawn(process.execPath, [join(root, "server/scripts/live/run.mjs"), "--port", String(box.port), "--home", box.home, ...args]);
 	let close;
-	t.after(() => {
+	const end = () => {
+		if (!running.delete(end)) return;
 		close?.();
 		runner.kill();
 		box.remove();
-	});
+	};
+	running.add(end);
 	let output = "";
 	let ask;
 	const asked = new Promise((resolve) => (ask = resolve));
@@ -47,12 +51,13 @@ async function live(t, args, { name = "TartLiveFixture.rbxl", broken } = {}) {
 	const exited = new Promise((resolve) => runner.once("close", resolve));
 
 	// It says this once its server is up; a window that dials sooner waits a second before it tries again.
-	await Promise.race([asked, exited]);
-	const setup = { port: String(box.port), token, patience: 20, broken, windows: [{ name, placeId: 0 }] };
+	const isAsked = await Promise.race([asked.then(() => true), exited]) === true;
+	const setup = { port: String(box.port), token, patience: 20, broken, windows: [{ name: "TartLiveFixture.rbxl", placeId: 0 }] };
 	// The plugin's own warnings say why a connection dropped, such as this machine being out of ports.
 	let warnings = "";
-	close = simulate(setup, (event) => event.event === "warn" && (warnings += `${JSON.stringify(event)}\n`));
+	if (isAsked) close = simulate(setup, (event) => event.event === "warn" && (warnings += `${JSON.stringify(event)}\n`));
 	const code = await exited;
+	end();
 	const results = Object.fromEntries([...output.matchAll(/^(pass|FAIL|skip) {2}([\w-]+(?: \w+)*) {2,}(.*)$/gm)].map(([, status, check, value]) => [check, { status, value }]));
 	return { code, output: `${output}\n${warnings}`, results };
 }
@@ -73,41 +78,58 @@ function matchesStudio(saved, names, output) {
 }
 
 const failed = (results) => Object.entries(results).filter(([, { status }]) => status !== "pass").map(([name]) => name);
-/** Every check that a Studio broken as below must fail, so the healthy one has to pass them all. */
-const EDITING = ["undo-read", "logpoints-gone", "swap-one"];
-const CONNECTING = ["solo-leaves-nothing"];
+/** Each check meets a Studio broken in the way it is there to notice, and says so. The healthy one has to pass them all. */
+const NOTICES = {
+	"undo-read": ["empty recordings leave a step", /left "Tart \d+: /],
+	"logpoints-gone": ["breakpoints stay", /in the next one: server yes, client yes/],
+	"swap-one": ["Source comes back changed", /didn't get its own Source back/],
+	"solo-leaves-nothing": ["no own sockets", /no playtest DataModel ever opened a socket/],
+};
+// The sim has no QueryDescendants and no profiler.
+const THROWING = ["query-descendants", "profile-counts"];
+const PASSING = ["undo-step", "big-frame", "own-sockets", "swap-one", "stop-is-true"];
+
+const once = (make) => {
+	let made;
+	return () => (made ??= make());
+};
+/** One run of a working Studio for all that is asked of it, since most of a run is starting it. */
+const working = once(async () => {
+	const folder = mkdtempSync(join(tmpdir(), "tart-working-"));
+	const [saved, file] = ["facts.json", "passes.json"].map((name) => join(folder, name));
+	const only = [...THROWING, ...PASSING, "facts-edit", "remotes-both-ways", "undo-read", "logpoints-gone"];
+	return { saved, file, only, ...(await live(["--only", only.join(","), "--record", saved, "--passes", file])) };
+});
+/** What is so of this repo now. It reads the plugin and every check, so tests change a copy. */
+const readHere = once(() => readNow({ findStudio: () => "one" }));
 
 describe("the live runner", { concurrency: 5 }, () => {
-test("a working Studio passes, a check that throws fails alone, and every playtest is ended", { skip }, async (t) => {
-	const saved = join(mkdtempSync(join(tmpdir(), "tart-facts-")), "facts.json");
-	// The sim has no QueryDescendants and no profiler, and swap-one's test is still open when profile-counts throws.
-	const throwing = ["query-descendants", "profile-counts"];
-	const only = [...throwing, "facts-edit", "big-frame", "remotes-both-ways", ...EDITING];
-	const { code, output, results } = await live(t, ["--only", only.join(","), "--record", saved]);
-	assert.deepEqual(Object.keys(results).sort(), [...only, "clean after tools", "clean after the run"].sort(), output);
+after(() => running.forEach((end) => end()));
+
+test("a working Studio passes, a check that throws fails alone, and every playtest is ended", { skip }, async () => {
+	const { code, output, results, saved, only } = await working();
+	assert.deepEqual(Object.keys(results).sort(), [...only, "clean after solo", "clean after the run"].sort(), output);
 	// It stands for only some of the facts, which are compared below.
-	assert.deepEqual(failed(results).filter((name) => name !== "facts-edit").sort(), throwing.sort(), output);
+	assert.deepEqual(failed(results).filter((name) => name !== "facts-edit").sort(), THROWING.toSorted(), output);
 	assert.match(results["clean after the run"].value, /^0 playtest links/);
 	assert.equal(code, 1);
 	matchesStudio(saved, IN_EDIT, output);
 });
 
-test("a working Studio passes with one client and with two", { skip }, async (t) => {
+test("a working Studio passes with one client and with two", { skip }, async () => {
 	const saved = join(mkdtempSync(join(tmpdir(), "tart-facts-")), "facts.json");
-	const only = [...CONNECTING, "own-sockets", "swap-two", "facts-solo", "facts-two", "two-stop"];
-	const { output, results } = await live(t, ["--only", only.join(","), "--record", saved]);
+	const only = ["solo-leaves-nothing", "swap-two", "facts-solo", "facts-two", "two-stop"];
+	const { output, results } = await live(["--only", only.join(","), "--record", saved]);
 	assert.deepEqual(Object.keys(results).sort(), [...only, "clean after the run"].sort(), output);
 	// The simulated Studio is one process, so nothing was seen to close.
 	assert.deepEqual(failed(results).filter((name) => name !== "facts-solo"), ["two-stop"], output);
 	matchesStudio(saved, IN_TEST, output);
 });
 
-test("a check is left out until something it used changes, and one that failed never is", { skip }, async (t) => {
-	const file = join(mkdtempSync(join(tmpdir(), "tart-passes-")), "passes.json");
-	const passing = ["undo-step", "big-frame", "own-sockets", "swap-one", "stop-is-true"];
-	const args = ["--passes", file];
-	const { output } = await live(t, [...args, "--only", [...passing, "query-descendants"].join(",")]);
-	const now = readNow({ findStudio: () => "a window of your own" });
+test("a check is left out until something it used changes, and one that failed never is", { skip }, async () => {
+	const { file, output } = await working();
+	const passing = PASSING;
+	const now = { ...readHere(), studio: "a window of your own" };
 	const due = (other = {}) => new Passes(file, { ...now, ...other }).choose(phases);
 	const again = (other) => passing.filter((name) => due(other).why.has(name));
 	const edited = (map, key, change = (text) => `${text}\n-- edited`) => {
@@ -141,14 +163,14 @@ test("a check is left out until something it used changes, and one that failed n
 	const unused = due({ modules: edited(now.modules, "Tools/UploadImage.luau") });
 	assert.deepEqual(passing.filter((name) => unused.why.has(name)), ["own-sockets"]);
 
-	const listed = (await live(t, [...args, "--list"])).output;
+	const listed = (await live(["--passes", file, "--list"])).output;
 	for (const name of passing) assert.match(listed, new RegExp(`^ {8}${name} `, "m"));
 	assert.match(listed, /^  runs {2}query-descendants .*\[hasn't passed here\]/m);
 });
 
 test("only a pass is remembered, and none of a run that left something behind", () => {
 	const file = join(mkdtempSync(join(tmpdir(), "tart-passes-")), "passes.json");
-	const now = readNow({ findStudio: () => "one" });
+	const now = readHere();
 	const names = ["paused", "touch", "input-seen"];
 	const due = () => names.filter((name) => new Passes(file, now).why(name));
 	const passes = new Passes(file, now);
@@ -169,7 +191,7 @@ test("only a pass is remembered, and none of a run that left something behind", 
 
 test("what a check reads that another one made counts as that one's too", () => {
 	const file = join(mkdtempSync(join(tmpdir(), "tart-passes-")), "passes.json");
-	const now = readNow({ findStudio: () => "one" });
+	const now = readHere();
 	const passes = new Passes(file, now);
 	const shared = passes.share({});
 	const check = (name, job) => {
@@ -188,7 +210,7 @@ test("what a check reads that another one made counts as that one's too", () => 
 });
 
 test("a check's file counts for everyone unless it holds nothing but checks, and every module of the plugin is accounted for", () => {
-	const { scripts } = readNow({ findStudio: () => undefined });
+	const { scripts } = readHere();
 	const checksIn = (name) => scripts.get(`server/scripts/live/${name}`).checks;
 	assert.ok(checksIn("undo.mjs").includes("undo-step"));
 	// It also exports what starts another phase's playtest.
@@ -203,18 +225,14 @@ test("a check's file counts for everyone unless it holds nothing but checks, and
 	assert.ok(graph.used(new Set(["run_luau", "Remotes"])).has("Lib/Remotes.luau"));
 });
 
-// Each check meets a Studio broken in the way it is there to notice.
-for (const [broken, only] of [
-	[["breakpoints stay", "Source comes back changed", "empty recordings leave a step"], EDITING],
-	[["no own sockets"], CONNECTING],
-]) {
-	test(`checks fail in a Studio where ${broken.join(", ")}`, { skip }, async (t) => {
-		const { code, output, results } = await live(t, ["--only", only.join(",")], { broken });
-		assert.deepEqual(failed(results).sort(), [...only].sort(), output);
-		assert.match(results["clean after the run"].value, /^0 playtest links/);
-		assert.equal(code, 1);
-	});
-}
+test("each check fails in a Studio broken in the way it is there to notice", { skip }, async () => {
+	const only = Object.keys(NOTICES);
+	const { code, output, results } = await live(["--only", only.join(",")], { broken: Object.values(NOTICES).map(([broken]) => broken) });
+	assert.deepEqual(failed(results).sort(), only.toSorted(), output);
+	for (const [name, [, says]] of Object.entries(NOTICES)) assert.match(results[name].value, says, name);
+	assert.match(results["clean after the run"].value, /^0 playtest links/);
+	assert.equal(code, 1);
+});
 
 test("only the fixture's own Studio processes may be ended", () => {
 	const file = "C:\\repo\\.local\\live\\TartLiveFixture.rbxl";
@@ -295,7 +313,7 @@ test("a run opens another window only when that saves time and there is room", {
 
 test("what one window hears is no other window's, and all keep their passes in one file", () => {
 	const file = join(mkdtempSync(join(tmpdir(), "tart-passes-")), "passes.json");
-	const now = readNow({ findStudio: () => "one" });
+	const now = readHere();
 	const passes = new Passes(file, now);
 	const [one, two] = [passes.inWindow(), passes.inWindow()];
 	one.begin({ name: "paused" });
@@ -339,11 +357,25 @@ test("--trace writes who sent what, cut short and without a secret", () => {
 	assert.doesNotMatch(readFileSync(path, "utf8"), /abc123|def456/);
 });
 
-test("any other place is refused before anything runs in it", { skip }, async (t) => {
-	const { code, output, results } = await live(t, ["--only", "edit"], { name: "Burritos.rbxl" });
+/** Stands in for the server, whose own names for places the other runs see: it lists one place, and notes all it is asked. */
+const otherPlace = `
+require("node:readline").createInterface({ input: process.stdin }).on("line", (line) => {
+	const { id, method, params } = JSON.parse(line);
+	if (id === undefined) return;
+	if (method === "tools/call") require("node:fs").appendFileSync(__dirname + "/asked", params.arguments.code + "\\n");
+	const result = { content: [{ type: "text", text: '@@live@@["Burritos_1a2b"]@@live@@' }] };
+	console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+});`;
+
+test("any other place is refused before anything runs in it", async () => {
+	const dist = mkdtempSync(join(tmpdir(), "tart-other-place-"));
+	writeFileSync(join(dist, "index.js"), otherPlace);
+	const { code, output, results } = await live(["--only", "edit", "--dist", dist]);
 	assert.match(output, /^refused: the connected place is Burritos_\w+, not TartLiveFixture/m);
 	assert.deepEqual(results, {});
 	assert.equal(code, 2);
+	const asked = readFileSync(join(dist, "asked"), "utf8").trim().split("\n");
+	assert.deepEqual(asked.filter((line) => !/return tart\.(status|places)\(\);/.test(line) && !line.startsWith("})(); return")), []);
 });
 
 test("a fact passes only by matching what was recorded, not by going unanswered or by being new", () => {
@@ -445,8 +477,16 @@ test("the test plugin only wakes in the fixture, and keeps its own server and se
 	const source = `print(plugin:GetSetting("port"), plugin:GetSetting("token"), plugin:GetSetting("placeGuid"), plugin:GetSetting("linkId"))
 plugin:SetSetting("linkId", "9")
 print(plugin:GetSetting("linkId"), plugin.Unloading, plugin:CreateToolbar("Tart"))`;
-	const run = (label, place) => {
-		writeFileSync(script, `
+	const second = { isEdit: true, name: "TartLiveFixture2.rbxl", attributes: "{ TartLivePort_this = 8811, TartLivePort_original = 8812 }" };
+	const starts = [
+		["this", second],
+		["original", second],
+		["this", { isEdit: true, name: "Burritos", attributes: "{}" }],
+		["original", { ...second, isEdit: false }],
+		["original", { ...second, isEdit: false, attributes: `{ TartLivePort_original = 8812, ${COMPARING} = true }` }],
+	];
+	writeFileSync(script, starts.map(([label, place]) => `
+do
 local saved = { port = "the person's", token = "the person's", linkId = "the person's" }
 local studio = { Unloading = "event" }
 function studio:GetSetting(key) assert(self == studio) return saved[key] end
@@ -464,19 +504,19 @@ local standIns = {
 local entry = [==[${rewireEntry(source, label, "abc")}]==]
 require("@lune/luau").load(entry, { environment = setmetatable(standIns, { __index = getfenv() }) })()
 print("saved", saved.linkId, saved.live_linkId)
-`);
-		const { stdout, stderr } = spawnSync("lune", ["run", script], { encoding: "utf8" });
-		assert.equal(stderr, "");
-		return stdout.trim().split(/\r?\n/);
-	};
-	const second = { isEdit: true, name: "TartLiveFixture2.rbxl", attributes: "{ TartLivePort_this = 8811, TartLivePort_original = 8812 }" };
-	assert.deepEqual(run("this", second), ["8811 abc TartLiveFixture nil", "9 event toolbar Tart", "saved the person's 9"]);
-	assert.match(run("original", second)[0], /^8812 /);
+print("--")
+end
+`).join(""));
+	const { stdout, stderr } = spawnSync("lune", ["run", script], { encoding: "utf8" });
+	assert.equal(stderr, "");
+	const [ours, original, elsewhere, notCompared, compared] = stdout.split(/--\r?\n/).map((said) => said.trim().split(/\r?\n/));
+	assert.deepEqual(ours, ["8811 abc TartLiveFixture nil", "9 event toolbar Tart", "saved the person's 9"]);
+	assert.match(original[0], /^8812 /);
 	const asleep = ["saved the person's nil"];
-	assert.deepEqual(run("this", { isEdit: true, name: "Burritos", attributes: "{}" }), asleep);
+	assert.deepEqual(elsewhere, asleep);
 	// The build to compare with stays out of a playtest until it's asked for.
-	assert.deepEqual(run("original", { ...second, isEdit: false }), asleep);
-	assert.equal(run("original", { ...second, isEdit: false, attributes: `{ TartLivePort_original = 8812, ${COMPARING} = true }` }).length, 3);
+	assert.deepEqual(notCompared, asleep);
+	assert.equal(compared.length, 3);
 	assert.deepEqual([1, 2, 3].map((window) => fixtureFile(window).split(/[\\/]/).at(-1)), ["TartLiveFixture.rbxl", "TartLiveFixture2.rbxl", "TartLiveFixture3.rbxl"]);
 });
 
