@@ -339,8 +339,6 @@ const HYBRID_MODE_INSTRUCTIONS =
 
 /** Adds the tools this server builds out of the plugin's own. */
 export function enhancedService(service: ToolService): ToolService {
-	/** How far this chat has read each log, for `onlyNew`. A playtest's log has an id of its own, so a new one is all new. */
-	const readTo: Record<string, number> = {};
 	return {
 		list: async () => withServerTools(await service.list()),
 		call: async (name, given, onProgress, limits) => {
@@ -383,12 +381,6 @@ export function enhancedService(service: ToolService): ToolService {
 				} catch (err) {
 					return errorResult((err as Error).message);
 				}
-			}
-			if (/(^|__)get_logs$/.test(name)) {
-				const { readTo: now, ...reply } = await service.call(name, args.onlyNew === true ? { ...args, _readTo: readTo } : args, onProgress, limits);
-				// Of two reads at once, either may be the first to answer.
-				for (const [log, cursor] of Object.entries(now ?? {})) readTo[log] = Math.max(readTo[log] ?? 0, cursor);
-				return reply;
 			}
 			return service.call(name, args, onProgress, limits);
 		},

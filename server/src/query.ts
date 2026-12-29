@@ -6,8 +6,6 @@ const properties = {
 	roots: strings,
 	scope: { type: "string", enum: ["descendants", "children", "self"] },
 	class: { type: ["string", "array"], items: { type: "string" } },
-	name: { type: "string", description: "Its exact Name." },
-	tag: { type: "string", description: "One it has." },
 	exclude: strings,
 	fields: strings,
 	count: { type: "boolean" },
@@ -29,7 +27,7 @@ export function queryTool(name: string): Tool {
 	return {
 		name,
 		description:
-			"Reads instances without Luau. Dotted root or roots, scope defaults to descendants. Filter by class (IsA) or a list; exclude takes paths. Gives path and fields (properties, lines, attributes, tags) of up to 60 matches plus total, or count:true for class totals.",
+			"Reads instances without Luau. Dotted root or roots, scope defaults to descendants. Filter by class (IsA) or a list; exclude takes paths. Gives path and fields (properties, lines) of up to 60 matches plus total, or count:true for class totals.",
 		inputSchema: { type: "object", properties: { ...properties, ...ROUTING }, additionalProperties: false },
 		annotations: { readOnlyHint: true },
 		_meta: { "anthropic/alwaysLoad": true },
@@ -79,12 +77,7 @@ export function queryCode(args: Record<string, unknown>): string {
 	// game:GetDescendants() is mostly Studio's own CoreGui, where tart.Find(game) is the place's services.
 	const source = scope === "self" ? "{root}" : scope === "children" ? "root:GetChildren()"
 		: "if root == game then tart.Find(root) else root:GetDescendants()";
-	const tests = [
-		args.name === undefined ? "" : `instance.Name == ${literal(args.name)}`,
-		args.class === undefined ? "" : `(${classTest(args.class)})`,
-		args.tag === undefined ? "" : `instance:HasTag(${literal(args.tag)})`,
-	].filter(Boolean);
-	const filter = tests.length ? `if not (${tests.join(" and ")}) then continue end` : "";
+	const filter = args.class === undefined ? "" : `if not (${classTest(args.class)}) then continue end`;
 	const named = list(roots);
 	// Only roots that overlap can give an instance twice.
 	const overlaps = (roots as unknown[]).length > 1;
