@@ -275,7 +275,13 @@ describe("a script that goes wrong", () => {
 		const executor = new QuickJsExecutor();
 		const execute = (code: string) => executor.execute(code, { deadline: new Deadline(5_000), invoke: async () => ({ value: {} }) });
 		const other = execute("await new Promise((r) => setTimeout(r, 300)); return 'fine';");
-		assert.match((await execute("const most = new Uint8Array(55e6); const a = []; for (;;) a.push([a.length]);")).error!, /out of memory/);
+		const fills = [
+			"const a = []; for (;;) a.push([a.length]);",
+			"const a = []; while (a.length < 10) a.push(new Uint8Array(30e6)); return 'got 300 MB';",
+			// No room is left for its own error either.
+			"const a = [1, 2, 3, 4].map(() => new Uint8Array(55e6)); for (;;) a.push([a.length]);",
+		];
+		for (const fill of fills) assert.match((await execute(fill)).error ?? "", /out of memory/, fill);
 		assert.equal((await execute("return 1;")).value, 1);
 		assert.equal((await other).value, "fine");
 	});
