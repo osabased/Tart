@@ -93,12 +93,11 @@ const once = (make) => {
 	let made;
 	return () => (made ??= make());
 };
-/** One run of a working Studio for all that is asked of it, since most of a run is starting it. */
+/** One run of a working Studio for two tests, since most of a run is starting it. */
 const working = once(async () => {
-	const folder = mkdtempSync(join(tmpdir(), "tart-working-"));
-	const [saved, file] = ["facts.json", "passes.json"].map((name) => join(folder, name));
-	const only = [...THROWING, ...PASSING, "facts-edit", "remotes-both-ways", "undo-read", "logpoints-gone"];
-	return { saved, file, only, ...(await live(["--only", only.join(","), "--record", saved, "--passes", file])) };
+	const file = join(mkdtempSync(join(tmpdir(), "tart-passes-")), "passes.json");
+	const only = [...THROWING, ...PASSING, "remotes-both-ways", "undo-read", "logpoints-gone"];
+	return { file, only, ...(await live(["--only", only.join(","), "--passes", file])) };
 });
 /** What is so of this repo now. It reads the plugin and every check, so tests change a copy. */
 const readHere = once(() => readNow({ findStudio: () => "one" }));
@@ -107,31 +106,28 @@ describe("the live runner", { concurrency: 5 }, () => {
 after(() => running.forEach((end) => end()));
 
 test("a working Studio passes, a check that throws fails alone, and every playtest is ended", { skip }, async () => {
-	const { code, output, results, saved, only } = await working();
+	const { code, output, results, only } = await working();
 	assert.deepEqual(Object.keys(results).sort(), [...only, "clean after solo", "clean after the run"].sort(), output);
-	// It stands for only some of the facts, which are compared below.
-	assert.deepEqual(failed(results).filter((name) => name !== "facts-edit").sort(), THROWING.toSorted(), output);
+	assert.deepEqual(failed(results).sort(), THROWING.toSorted(), output);
 	assert.match(results["clean after the run"].value, /^0 playtest links/);
 	assert.equal(code, 1);
-	matchesStudio(saved, IN_EDIT, output);
 });
 
-test("a working Studio passes with one client and with two", { skip }, async () => {
+test("a working Studio passes with one client and with two, and answers as the real one did", { skip }, async () => {
 	const saved = join(mkdtempSync(join(tmpdir(), "tart-facts-")), "facts.json");
-	const only = ["solo-leaves-nothing", "swap-two", "facts-solo", "facts-two", "two-stop"];
+	const only = ["solo-leaves-nothing", "swap-two", "facts-edit", "facts-solo", "facts-two", "two-stop"];
 	const { output, results } = await live(["--only", only.join(","), "--record", saved]);
 	assert.deepEqual(Object.keys(results).sort(), [...only, "clean after the run"].sort(), output);
-	// The simulated Studio is one process, so nothing was seen to close.
-	assert.deepEqual(failed(results).filter((name) => name !== "facts-solo"), ["two-stop"], output);
-	matchesStudio(saved, IN_TEST, output);
+	// The simulated Studio is one process, so nothing was seen to close, and it stands for only some of the facts, which are compared below.
+	assert.deepEqual(failed(results).filter((name) => !["facts-edit", "facts-solo"].includes(name)), ["two-stop"], output);
+	matchesStudio(saved, [...IN_EDIT, ...IN_TEST], output);
 });
 
 test("a check is left out until something it used changes, and one that failed never is", { skip }, async () => {
 	const { file, output } = await working();
-	const passing = PASSING;
 	const now = { ...readHere(), studio: "a window of your own" };
 	const due = (other = {}) => new Passes(file, { ...now, ...other }).choose(phases);
-	const again = (other) => passing.filter((name) => due(other).why.has(name));
+	const again = (other) => PASSING.filter((name) => due(other).why.has(name));
 	const edited = (map, key, change = (text) => `${text}\n-- edited`) => {
 		assert.ok(map.has(key), key);
 		assert.notEqual(change(map.get(key)), map.get(key), key);
@@ -149,22 +145,22 @@ test("a check is left out until something it used changes, and one that failed n
 	};
 	assert.deepEqual(again(), [], output);
 	assert.equal(due().why.get("query-descendants"), "hasn't passed here");
-	assert.deepEqual(again({ studio: "a newer one" }), passing);
+	assert.deepEqual(again({ studio: "a newer one" }), PASSING);
 
-	const ofTart = passing.filter((name) => name !== "big-frame");
+	const ofTart = PASSING.filter((name) => name !== "big-frame");
 	assert.deepEqual(again({ shared: edited(now.shared, "the server") }), ofTart);
 	assert.deepEqual(again({ modules: edited(now.modules, "Bridge/init.luau") }), ofTart);
 	assert.deepEqual(again({ modules: edited(now.modules, "Playtest/Replacement.luau") }), ["own-sockets", "swap-one", "stop-is-true"]);
 	assert.deepEqual(again(rewritten("connections.mjs", "await tap.frame(", "await tap.frame (")), ["big-frame"]);
-	assert.deepEqual(again(rewritten("connections.mjs", "const MB = 1024 * 1024", "const MB = 1 << 20")), passing);
+	assert.deepEqual(again(rewritten("connections.mjs", "const MB = 1024 * 1024", "const MB = 1 << 20")), PASSING);
 	assert.deepEqual(again(rewritten("undo.mjs", "const ", "let ")), ["undo-step"]);
 	assert.deepEqual(again(rewritten("studio.mjs", "\nexport const", "\n// Why.\nexport const")), []);
 	// Nothing here uses it, but the plugin has to load with it.
 	const unused = due({ modules: edited(now.modules, "Tools/UploadImage.luau") });
-	assert.deepEqual(passing.filter((name) => unused.why.has(name)), ["own-sockets"]);
+	assert.deepEqual(PASSING.filter((name) => unused.why.has(name)), ["own-sockets"]);
 
 	const listed = (await live(["--passes", file, "--list"])).output;
-	for (const name of passing) assert.match(listed, new RegExp(`^ {8}${name} `, "m"));
+	for (const name of PASSING) assert.match(listed, new RegExp(`^ {8}${name} `, "m"));
 	assert.match(listed, /^  runs {2}query-descendants .*\[hasn't passed here\]/m);
 });
 
