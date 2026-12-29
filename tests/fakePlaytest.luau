@@ -118,7 +118,8 @@ return function(options: Options?): any
 		local found: { any } = {}
 		for _, child in self.children do
 			table.insert(found, child)
-			table.move(child:GetDescendants(), 1, #child:GetDescendants(), #found + 1, found)
+			local below: { any } = child:GetDescendants()
+			table.move(below, 1, #below, #found + 1, found)
 		end
 		return found
 	end

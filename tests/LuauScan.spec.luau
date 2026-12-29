@@ -4,7 +4,7 @@ local fs = require("@lune/fs")
 
 local loadPlugin = require("./loadPlugin")
 
-local LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = loadPlugin("Lib/LuauLexer") } })
+local LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = require("./lexer") } })
 
 local Spec = {}
 
