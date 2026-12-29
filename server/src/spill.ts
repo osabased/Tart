@@ -100,7 +100,7 @@ export class SpillStore {
 	private heldChars = 0;
 	private counter = 0;
 
-	constructor(private readonly maxEntries: number = DEFAULT_MAX_SPILLS) {}
+	constructor(private readonly maxEntries: number = DEFAULT_MAX_SPILLS, private readonly grepMs = GREP_MS) {}
 
 	/** `chars` is about how much memory it takes, when it isn't text yet. */
 	hold(whole: Whole, chars = whole.length): string {
@@ -139,9 +139,9 @@ export class SpillStore {
 			let found: string[];
 			try {
 				// Some patterns take for ever on some text, and nothing but this can stop one.
-				found = runInNewContext("grep()", { grep: () => grepText(full, pattern) }, { timeout: GREP_MS }) as string[];
+				found = runInNewContext("grep()", { grep: () => grepText(full, pattern) }, { timeout: this.grepMs }) as string[];
 			} catch {
-				return { ok: false, text: `grep "${pattern}" was still matching after ${GREP_MS / 1000}s. Use a simpler pattern` };
+				return { ok: false, text: `grep "${pattern}" was still matching after ${this.grepMs / 1000}s. Use a simpler pattern` };
 			}
 			if (found.length === 0) return { ok: true, text: `(nothing matched "${options.grep}")` };
 			const { text, left } = clipText(found.join("\n"), limit);

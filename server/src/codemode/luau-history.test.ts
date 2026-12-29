@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { ToolService } from "../mcp.js";
+import { QuickJsExecutor } from "./executor.js";
 import { codeModeService } from "./service.js";
 import { inWindows } from "./stand-in.js";
+
+const executor = new QuickJsExecutor();
 
 function makeService() {
 	const ran: unknown[] = [];
@@ -16,7 +19,7 @@ function makeService() {
 		onChanged: () => {},
 		offChanged: () => {},
 	};
-	const service = codeModeService(inWindows(inner));
+	const service = codeModeService(inWindows(inner), { executor });
 	const execute = async (args: Record<string, unknown>) => {
 		const result = await service.call("execute", args);
 		const first = result.content[0];

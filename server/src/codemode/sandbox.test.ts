@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -283,14 +283,14 @@ describe("a script that goes wrong", () => {
 	it("isn't given as long as its tools may take to wait for them without awaiting", { timeout: 10_000 }, async () => {
 		const deadline = new Deadline(60_000);
 		const startedAt = Date.now();
-		const result = await new QuickJsExecutor({ stretchMs: 300 }).execute("while (!tart.status().text) {}", {
+		const result = await new QuickJsExecutor({ stretchMs: 100 }).execute("while (!tart.status().text) {}", {
 			deadline,
 			invoke: async () => {
 				deadline.startTool(1_000);
 				return { value: null };
 			},
 		});
-		assert.match(result.error!, /computed for 0.3s without awaiting anything/);
+		assert.match(result.error!, /computed for 0.1s without awaiting anything/);
 		assert.ok(Date.now() - startedAt < 4_000);
 	});
 
@@ -310,7 +310,7 @@ describe("a script stuck in a built-in that never yields", () => {
 	];
 
 	it("is stopped, says what it leaves behind, and holds up no other", { timeout: 30_000 }, async () => {
-		const executor = new QuickJsExecutor({ stuckMs: 300 });
+		const executor = new QuickJsExecutor({ stuckMs: 100 });
 		const stuck = STUCK.map(async (code) => {
 			const caller = new AbortController();
 			const limits = new RequestLimits(caller.signal);
@@ -403,13 +403,13 @@ describe("the sandbox's thread", () => {
 		const copy = mkdtempSync(`${dist}-`);
 		const file = (name: string) => join(copy, "codemode", name);
 		try {
-			cpSync(dist, copy, { recursive: true });
+			cpSync(dist, copy, { recursive: true, filter: (path) => !/\.(test\.js|map)$/.test(path) });
 			const { QuickJsExecutor: Copied } = (await import(pathToFileURL(file("executor.js")).href)) as { QuickJsExecutor: typeof QuickJsExecutor };
 			const start = (executor: QuickJsExecutor) => executor.execute("return 1;", { deadline: new Deadline(20_000), invoke: async () => ({ value: null }) });
 			const early = new Copied({}, 0);
 
 			appendFileSync(file("service.js"), "// new");
-			cpSync(join(dist, "codemode"), join(copy, "codemode"), { recursive: true });
+			copyFileSync(join(dist, "codemode", "service.js"), file("service.js"));
 			assert.equal((await start(early)).value, 1);
 
 			const during = start(new Copied());

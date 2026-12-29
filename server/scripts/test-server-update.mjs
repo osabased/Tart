@@ -48,8 +48,7 @@ const FILES = {
 /** Every version there will be, each a branch that `publish` moves main to: what it adds, and what it comes after. */
 const VERSIONS = [
 	["old", FILES],
-	["new", { "real-npm": "" }, "old"],
-	["slow", {}, "old"],
+	["slow", { "real-npm": "" }, "old"],
 	["broken", {}, "old"],
 	["newer", {}, "broken"],
 	["newest", { "notes.txt": "theirs" }, "newer"],
@@ -73,10 +72,15 @@ before(() => {
 	writeFileSync(config, readFileSync(config, "utf8").replace(/url = .*/, "url = ../remote"));
 	execFileSync(process.execPath, ["build.mjs"], { cwd: clone });
 
-	// Npm takes seconds to start, so only a version that asks for it gets it. Off Windows the update looks beside node first and always finds it.
+	// Npm takes seconds to start, so only a version that asks for it gets it, and not one that is killed. Off Windows the update looks beside node first and always finds it.
 	mkdirSync(join(root, "bin"));
 	writeFileSync(join(root, "bin", "npm.cmd"), `@echo off
-if not exist real-npm ( "${process.execPath}" build.mjs & exit /b )
+if defined NO_NPM goto build
+if exist real-npm goto npm
+:build
+"${process.execPath}" build.mjs
+exit /b
+:npm
 set "PATH=%PATH_WITH_NPM%"
 npm %*
 `.replaceAll("\n", "\r\n"));
@@ -101,7 +105,7 @@ async function checkout() {
 			return commitOn(remote, version);
 		},
 		/** Applies it in a process of its own, to be killed. */
-		start: (commit) => spawn(process.execPath, ["--input-type=module", "-e", `await (await import(${JSON.stringify(url)})).applyServerUpdate("${commit}")`], { stdio: "ignore" }),
+		start: (commit) => spawn(process.execPath, ["--input-type=module", "-e", `await (await import(${JSON.stringify(url)})).applyServerUpdate("${commit}")`], { stdio: "ignore", env: { ...process.env, NO_NPM: "1" } }),
 		head: () => commitOn(join(clone, ".git"), "main"),
 		installed: () => ["version.txt", "server/dist/index.js", "node_modules/version.txt", "Tart.rbxmx"].map(read),
 		path: () => readFileSync(join(home, "path.txt"), "utf8").split(delimiter),
@@ -115,44 +119,7 @@ async function checkout() {
 const all = (version) => [version, version, version, version];
 
 describe("an update", { concurrency: true }, () => {
-	test("two clicks at once run one update, which replaces everything the build makes", async () => {
-		const it = await checkout();
-		const commit = it.publish("new");
-		const clicks = [it.apply(commit), it.apply(commit)];
-		assert.equal(it.isApplying(), true, "a bridge that sees the new build would restart halfway");
-		const answers = await Promise.all(clicks);
-		assert.equal(it.isApplying(), false);
-		assert.match(answers[0], /^now at/);
-		assert.equal(answers[1], answers[0]);
-		assert.deepEqual(it.builds(), ["new"]);
-		assert.deepEqual(it.installed(), all("new"));
-		assert.equal(it.head(), commit);
-		assert.equal(await it.offered(), undefined);
-		assert.equal(it.leftovers(), 0);
-	});
-
-	test("a window that connects goes by a recent fetch, and the Check button asks again", async () => {
-		const it = await checkout();
-		assert.equal(await it.offered(60_000), undefined);
-		const commit = it.publish("new");
-		assert.equal(await it.offered(60_000), undefined);
-		assert.equal(await it.offered(), commit);
-	});
-
-	test("a build that fails leaves the working version, and was given a PATH with npm and rojo on it", async () => {
-		const it = await checkout();
-		const before = it.head();
-		const commit = it.publish("broken");
-		assert.match(await it.apply(commit), /^failed: .*nothing changed/);
-		assert.deepEqual(it.installed(), all("old"));
-		assert.equal(it.head(), before);
-		assert.equal(it.leftovers(), 0);
-		// A client's own PATH may lack both the npm beside this node and Rokit's rojo.
-		assert.ok(it.path().includes(dirname(process.execPath)));
-		assert.equal(it.path().at(-1), join(homedir(), ".rokit", "bin"));
-	});
-
-	test("a server killed while it builds leaves the working version, and the next click finishes", async () => {
+	test("of a server killed while it builds leaves the working version, and two clicks at once then run one update, which replaces everything the build makes", async () => {
 		const it = await checkout();
 		const commit = it.publish("slow");
 		const killed = it.start(commit);
@@ -161,16 +128,36 @@ describe("an update", { concurrency: true }, () => {
 		killed.kill("SIGKILL");
 		await ended;
 		assert.deepEqual(it.installed(), all("old"));
-		assert.equal(await it.offered(), commit);
+
 		writeFileSync(it.go, "");
-		assert.match(await it.apply(commit), /^now at/);
+		const clicks = [it.apply(commit), it.apply(commit)];
+		assert.equal(it.isApplying(), true, "a bridge that sees the new build would restart halfway");
+		const answers = await Promise.all(clicks);
+		assert.equal(it.isApplying(), false);
+		assert.match(answers[0], /^now at/);
+		assert.equal(answers[1], answers[0]);
+		assert.deepEqual(it.builds(), ["slow", "slow"]);
 		assert.deepEqual(it.installed(), all("slow"));
+		assert.equal(it.head(), commit);
+		assert.equal(await it.offered(), undefined);
+		assert.equal(it.leftovers(), 0);
 	});
 
-	test("only the commit that was offered is applied, and never over somebody's own work", async () => {
+	test("is offered as of a recent fetch, and leaves the working version when its build fails, it isn't the one offered, or it would go over somebody's own work", async () => {
 		const it = await checkout();
 		const before = it.head();
+		assert.equal(await it.offered(60_000), undefined);
 		const first = it.publish("broken");
+		assert.equal(await it.offered(60_000), undefined, "a window that connects goes by a recent fetch");
+		assert.equal(await it.offered(), first, "and the Check button asks again");
+		assert.match(await it.apply(first), /^failed: .*nothing changed/);
+		assert.deepEqual(it.installed(), all("old"));
+		assert.equal(it.head(), before);
+		assert.equal(it.leftovers(), 0);
+		// A client's own PATH may lack both the npm beside this node and Rokit's rojo.
+		assert.ok(it.path().includes(dirname(process.execPath)));
+		assert.equal(it.path().at(-1), join(homedir(), ".rokit", "bin"));
+
 		const second = it.publish("newer");
 		assert.match(await it.apply(first), /^failed: upstream moved/);
 

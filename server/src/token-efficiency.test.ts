@@ -113,9 +113,9 @@ describe("SpillStore", () => {
 	});
 
 	it("gives up on a grep that would never end", () => {
-		const store = new SpillStore();
+		const store = new SpillStore(1, 200);
 		const id = store.hold(`${"a".repeat(60)}!`);
-		assert.match(store.read(id, { grep: "(a+)+$" }).text, /still matching after 1s/);
+		assert.match(store.read(id, { grep: "(a+)+$" }).text, /still matching after 0.2s/);
 		assert.equal(store.read(id, { grep: "a!" }).ok, true);
 	});
 
@@ -400,7 +400,7 @@ describe("codeModeService token efficiency", () => {
 			},
 			onChanged: (listener) => void listeners.push(listener),
 			offChanged: () => {},
-		}));
+		}), { executor });
 		const result = await service.call("execute", { code: "return tart.get_tree({});" });
 		assert.match(JSON.stringify(result.content), /error: nil index/);
 	});

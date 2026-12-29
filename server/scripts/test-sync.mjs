@@ -301,12 +301,15 @@ test("a chat that starts in a game's folder has the place that knows it connecte
 
 describe("Rojo's plugin", () => {
 	const file = join(PLUGINS, "RojoManagedPlugin.rbxm");
+	const built = new Map();
 	const build = (start = ROJO_START) => {
+		if (built.has(start)) return writeFileSync(file, built.get(start));
 		const folder = join(HOME, "rojo");
 		mkdirSync(folder, { recursive: true });
 		for (const [name, text] of [["Start.server.lua", start], ["App.lua", "return 1"], ["Other.server.lua", "print(2)"]]) writeFileSync(join(folder, name), text);
 		writeFileSync(join(folder, "default.project.json"), JSON.stringify({ name: "Rojo", tree: { $className: "Folder", Plugin: { $path: "Start.server.lua", App: { $path: "App.lua" } }, Other: { $path: "Other.server.lua" } } }));
 		execFileSync("rojo", ["build", folder, "-o", file], { stdio: "ignore", cwd: join(import.meta.dirname, "..", "..") });
+		built.set(start, readFileSync(file));
 	};
 	const sources = () => Object.fromEntries(readPlace(file).filter(({ properties }) => properties.has("Source")).map(({ name, properties }) => [name, Buffer.from(properties.get("Source"), "latin1").toString()]));
 

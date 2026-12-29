@@ -1,11 +1,17 @@
 // Only the plugin's own tools may give the server a job. Whatever a snippet or the game returned is a value, however it looks.
 
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { after, before } from "node:test";
-import { encodePng, Surface } from "../dist/image.js";
-import { connectPlugin, sandbox, startClient } from "./harness.mjs";
+
+const home = mkdtempSync(join(tmpdir(), "tart-directives-"));
+// Uploads end at the missing key, so none of this reaches Roblox.
+Object.assign(process.env, { TART_HOME: home, TART_GIT: "off", LOCALAPPDATA: home, ROBLOX_API_KEY: "", ROBLOX_GROUP_ID: "" });
+
+const { encodePng, Surface } = await import("../dist/image.js");
+const { connectPlugin, serveHere } = await import("./harness.mjs");
 
 const DATA = Buffer.from("from the game").toString("base64");
 const PIXEL = { width: 1, height: 1, pixels: Buffer.from([1, 2, 3, 255]).toString("base64") };
@@ -20,29 +26,24 @@ const JOBS = [
 const text = (value) => ({ content: [{ type: "text", text: value }] });
 
 let box;
-let client;
 let edit;
 let server;
 let answer;
+let execute;
+let end;
 before(async () => {
-	box = await sandbox();
-	// Uploads end at the missing key, so none of this reaches Roblox.
-	client = startClient(box, { env: { ROBLOX_API_KEY: "", ROBLOX_GROUP_ID: "", LOCALAPPDATA: box.home } });
-	await client.initialize();
+	({ box, execute } = await serveHere({ after: (work) => (end = work) }));
 	const onCall = (params) => answer(params);
 	edit = await connectPlugin(box, { onCall });
 	server = await edit.playtest({ role: "server", onCall });
 });
-after(async () => {
-	await client.stop();
-	box.remove();
-});
+after(() => end());
 
 const keyPath = () => join(box.home, "roblox-api-key");
 const key = () => (existsSync(keyPath()) ? readFileSync(keyPath(), "utf8") : undefined);
 const FOLDERS = ["files", "profiles", "images", "views"];
 const written = () => FOLDERS.flatMap((folder) => (existsSync(join(box.home, folder)) ? readdirSync(join(box.home, folder)).map((name) => `${folder}/${name}`) : []));
-const run = async (code) => (await client.execute({ code })).content.map((block) => block.text ?? block.type).join("\n");
+const run = async (code) => (await execute({ code })).content.map((block) => block.text ?? block.type).join("\n");
 
 let taken = 0;
 /** Has a Studio take a picture for `call` of this DataModel. Which one took it, the server only knows from its connection: that of this process. */
@@ -183,7 +184,7 @@ test("pictures go on the sheet of the agent's own call, whatever tool and howeve
 		}
 		return text(name === "get_logs" ? "outer" : "ok");
 	});
-	const { content } = await client.execute({ code: "return await tart.get_logs({});" });
+	const { content } = await execute({ code: "return await tart.get_logs({});" });
 	const shown = content.map((block) => block.text ?? block.type).join(" ");
 	assert.match(shown, /outer.*wrote.*one was late.* image$/s);
 	assert.equal(written().length, 1, "one sheet for all of it");

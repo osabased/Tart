@@ -28,30 +28,18 @@ test("Studios start one at a time, and one that fails lets the next start", asyn
 });
 
 describe("the machine's own processes", { skip: !isWindows }, () => {
-	test("one is ended only as the process it was when it was judged", async (t) => {
-		const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { windowsHide: true });
-		t.after(() => child.kill());
-		await once(child, "spawn");
-		const started = Date.now();
-		await endUnchanged([{ id: child.pid, started: started - 60_000, title: "" }]);
-		assert.ok(isAlive(child.pid), "it has the number of one that is gone");
-		const exact = Number(await powershell(`([DateTimeOffset](Get-Process -Id ${child.pid}).StartTime).ToUnixTimeMilliseconds()`));
-		await endUnchanged([{ id: child.pid, started: exact, title: "Burritos - Roblox Studio" }]);
-		assert.ok(isAlive(child.pid), "its window shows something else by now");
-		await endUnchanged([{ id: child.pid, started: exact, title: "" }]);
-		await until(() => !isAlive(child.pid));
-	});
-
-	test("one that is ending by itself, or is gone, is as good as ended", async (t) => {
+	test("one is ended only as the process it was when it was judged, and one that is ending by itself, or is gone, is as good as ended", async (t) => {
+		const gone = spawn(process.execPath, ["--version"], { stdio: "ignore", windowsHide: true });
 		// Windows needs a moment to take this much back.
 		const child = spawn(process.execPath, ["-e", "globalThis.held = Buffer.alloc(6e8, 1); console.log(1); setInterval(() => {}, 1000)"], { windowsHide: true });
 		t.after(() => child.kill());
-		await once(child.stdout, "data");
+		await Promise.all([once(gone, "exit"), once(child.stdout, "data")]);
 		const exact = Number(await powershell(`([DateTimeOffset](Get-Process -Id ${child.pid}).StartTime).ToUnixTimeMilliseconds()`));
 		const wanted = { id: child.pid, started: exact, title: "" };
+		await endUnchanged([{ ...wanted, id: gone.pid }, { ...wanted, started: exact - 60_000 }, { ...wanted, title: "Burritos - Roblox Studio" }]);
+		assert.ok(isAlive(child.pid), "it has the number of one that is gone, or its window shows something else by now");
 		await endUnchanged([wanted, wanted]);
 		await until(() => !isAlive(child.pid));
-		await endUnchanged([wanted]);
 	});
 
 	test("a lock file that Windows holds on to is removed once it's free, unless another Studio took it over, and nothing else waits", async (t) => {
