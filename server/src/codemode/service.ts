@@ -25,6 +25,8 @@ import {
 	MAX_ALLOWED_RETURN_CHARS,
 	SpillStore,
 	defaultSpillStore,
+	pageOf,
+	type ReadSpillOptions,
 } from "../spill.js";
 
 
@@ -100,6 +102,9 @@ function tryParseJson(text: string): unknown {
 /** What Exec/Serialize.luau says where it leaves something out. */
 const CUT = / more entries not shown|\.\.\. \(\+\d+ more\)|<table, too deep>/;
 
+/** What mcp.ts ends a long read with, for `ifRevision`, which no script is told of. */
+const REVISION = /\n\[revision [\w-]{16}\]$/;
+
 /** Enough of it for an agent to see whether it is the one it meant. */
 function gistOf(luau: LuauPayload): string {
 	const starts = (text: string) => JSON.stringify(text.trim().slice(0, 60));
@@ -120,6 +125,12 @@ const EXECUTE_SCHEMA: Tool["inputSchema"] = {
 			items: { type: "object", properties: { old: { type: "string" }, new: { type: "string" } }, required: ["old", "new"] },
 		},
 	},
+};
+
+/** What tart.out takes, which no window serves. */
+const OUT: Tool = {
+	name: "out",
+	inputSchema: { type: "object", properties: { id: { type: "string" }, offset: { type: "number", minimum: 0 }, limit: { type: "number" }, grep: { type: "string" } }, required: ["id"] },
 };
 
 function withPlace(tool: Tool): Tool {
@@ -275,7 +286,16 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 		const notes = new Set<string>();
 		/** What calls didn't do as asked, which their script may not have returned. */
 		const notices = new Map<string, string>();
+		/** What the script read with tart.out that is too long to show, by how it prints. */
+		const pages = new Map<string, ReadSpillOptions & { id: string }>();
 		const deadline = new Deadline(timeoutMs, limits);
+
+		/** What a script returned. One long page of a reply shows as a shorter page of that same reply. */
+		const showReturned = (returned: Returned): string => {
+			const page = pages.size > 0 && returned.printed.left !== undefined ? pages.get(returned.whole()) : undefined;
+			const read = page && spill.read(page.id, { ...page, limit: pageOf(maxReturnChars) });
+			return read?.ok ? renderReturn(read.text) : show(returned, maxReturnChars, () => returned.chars);
+		};
 
 		const route = async (base: string, args: Record<string, unknown>, limits: CallLimits, place?: string): Promise<InvokeResult> => {
 			if (base === "tart_help") {
@@ -285,12 +305,12 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				return { kind: "reply", value: { text: searchCatalog(shown, asked, args.full === true) } };
 			}
 			if (base === "tart_out") {
-				const read = spill.read(typeof args.id === "string" ? args.id : "", {
-					offset: typeof args.offset === "number" ? args.offset : undefined,
-					limit: typeof args.limit === "number" ? args.limit : undefined,
-					grep: typeof args.grep === "string" ? args.grep : undefined,
-				});
+				const problem = findArgumentProblem(OUT, args);
+				if (problem) throw new Error(`tart.out ${problem}. Use out(id,{offset?,limit?,grep?})`);
+				const { id, offset, limit, grep } = args as { id: string; offset?: number; limit?: number; grep?: string };
+				const read = spill.read(id, { offset, limit, grep });
 				if (!read.ok) throw new Error(read.text);
+				if (read.text.length > pageOf(maxReturnChars)) pages.set(renderReturn(read.text), { id, offset, grep });
 				return { kind: "reply", value: { text: read.text } };
 			}
 			if (base === "tart_places") return { value: (await readLive()).windows.open.map((window) => window.handle) };
@@ -358,7 +378,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				if (block.type === "image") images.push(block);
 				else if (block.type === "text") textParts.push(block.text);
 			}
-			const text = textParts.join("\n");
+			const text = args.ifRevision === undefined ? textParts.join("\n").replace(REVISION, "") : textParts.join("\n");
 			if (result.isError) {
 				// The script gets no data of a call that failed, so what its text leaves out is kept.
 				const isCut = result.structuredContent && CUT.test(text);
@@ -431,19 +451,19 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 			// Those calls did what they do, and without their answers the agent would make them all again to know.
 			if (given.length > 0) sections.push(renderUnreturned("these calls had already answered", MAX_BEFORE_ERROR_CHARS));
 			// Images of the calls that worked are never attached: they'd cost vision tokens for nothing.
-			const failure = errorResult([spill.cap(sections.join("\n\n"), maxReturnChars), ...notes].join("\n\n"));
+			const failure = errorResult([spill.cap(sections.join("\n\n"), maxReturnChars), ...notes].join("\n\n").toWellFormed());
 			// The script may have caught that one, and ended on something else.
 			return { ...failure, content: [...failure.content, ...(failed && execResult.error.includes(failed.why) ? failed.images : [])] };
 		}
 
 		const { returned } = execResult;
-		if (returned) sections.push(show(returned, maxReturnChars, () => returned.chars));
+		if (returned) sections.push(showReturned(returned));
 		else if (sections.length === 0) sections.push(renderUnreturned("no `return`; what each call gave"));
 		const images = execResult.images.map((index) => collectedImages[index]!);
 		const tip = tips.next(steps);
 		const shown = sections.join("\n\n");
 		const untold = [...notices].filter(([notice]) => !shown.includes(notice)).map(([notice, tool]) => `${tool}: ${notice}`);
-		return { content: [{ type: "text", text: [hintOnce(shown), ...untold, ...notes, ...(tip ? [tip] : [])].join("\n\n") }, ...images] };
+		return { content: [{ type: "text", text: [hintOnce(shown), ...untold, ...notes, ...(tip ? [tip] : [])].join("\n\n").toWellFormed() }, ...images] };
 	};
 
 	return {

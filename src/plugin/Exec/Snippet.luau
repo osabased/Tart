@@ -32,6 +32,8 @@ export type Outcome = {
 	text: string?,
 	-- The result as plain JSON-safe data.
 	data: any,
+	-- What the result leaves out.
+	note: string?,
 }
 
 export type Options = {
@@ -82,7 +84,9 @@ function Snippet.Run(request: Request): Outcome
 		return outcome
 	end
 
-	return Snippet.Answer(produced, request.format)
+	local outcome = Snippet.Answer(produced, request.format)
+	outcome.note = note
+	return outcome
 end
 
 -- GameVm.Run, over whatever runs a request on that side. Returns ok, the rendered result, and the same result as

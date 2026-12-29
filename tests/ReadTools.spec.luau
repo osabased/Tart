@@ -67,6 +67,7 @@ local function loadTool(name: string, place: any, modules: { [string]: any }?): 
 end
 
 local Fold = loadPlugin("Log/Fold", { modules = { Buffer = {} } })
+local Fnv = loadPlugin("Lib/Fnv")
 
 local function readLogs(entries: { any }, arguments: any?): string
 	local tool = loadPlugin("Tools/GetLogs", {
@@ -321,6 +322,32 @@ Spec["every tool means the same thing by the whole place"] = function()
 		assert((string.find(reply, "Vendored", 1, true) == nil) == leavesOutTagged, `{name}:\n{reply}`)
 		assert(not leavesOutTagged or string.find(reply, "1 script(s) tagged excludeLOC left out", 1, true), reply)
 	end
+end
+
+Spec["drift is of what the editor has, and says how many scripts it left out"] = function()
+	local place = makePlace()
+	make("Script", "Own", place.shop.Parent).Source = "print(2)"
+	place.shop.Source = "print(1)"
+	typed[place.shop] = "print(3)"
+	local sent: { [string]: number } = {}
+	local answer: any = { drift = {}, projectPath = "game.project.json", skipped = 1 }
+	local tool = loadTool("SearchScripts", place, { Bridge = { Request = function(_: string, params: any): (boolean, any)
+		for _, script in params.scripts do
+			sent[script.path[#script.path]] = script.hash
+		end
+		return true, answer
+	end } })
+	local text: string = textOf(tool.Run({ drift = true }))
+	assert(sent.Shop == Fnv("print(3)") and sent.Own == Fnv("print(2)"), "hashed what is saved, not what is typed")
+	expect(text, "Studio and game.project.json agree on all 1 script(s). Not compared: 1 more, which no script file of the project makes.")
+	answer.drift = { { path = "ServerScriptService.Shop", problem = "differs", file = "Shop.luau" } }
+	text = textOf(tool.Run({ drift = true }))
+	assert(string.find(text, "^1 of 1 script%(s%) disagree with game%.project%.json:\n") and string.find(text, "Not compared: 1 more", 1, true), text)
+	answer = { drift = {}, projectPath = "game.project.json", skipped = 0, notes = { "p.project.json couldn't be read.", "It has syncRules." } }
+	expect(textOf(tool.Run({ drift = true })), "Studio and game.project.json agree on all 2 script(s).\np.project.json couldn't be read.\nIt has syncRules.")
+	-- As a server from before the count answers.
+	answer = { drift = {}, projectPath = "game.project.json" }
+	expect(textOf(tool.Run({ drift = true })), "Studio and game.project.json agree on all 2 script(s).")
 end
 
 Spec["get_tree names a service that holds something and isn't known to be the place's"] = function()

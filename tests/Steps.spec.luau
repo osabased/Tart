@@ -97,6 +97,12 @@ Spec["an edit is one named step however long it takes, and a read leaves none"] 
 	assert(not studio.has("A") and not studio.has("B"))
 end
 
+Spec["a run in a step still says that it returned more than its first value"] = function()
+	local studio = open()
+	local ok, value, note = studio.run("read", function(): ...any return nil, "no such item" end)
+	assert(ok and value == nil and note == "first of 2 values; return a table for all", note)
+end
+
 Spec["a run that fails without waiting takes back its own changes and nothing before them"] = function()
 	local studio = open()
 	local old = studio.folder.Start

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { basename, dirname, join, resolve } from "node:path";
 import { config } from "../config.js";
 import { sanitizeName } from "../bridge/windows.js";
+import { readJsonc } from "../rojo.js";
 
 const TAKES = "tart.open takes a .rbxl or .rbxlx file, or a Rojo project (.project.json or its folder)";
 const BUILT_WITHIN_MS = 5 * 60_000;
@@ -50,10 +51,10 @@ export function build(project: string, tools = process.env.PATH): Promise<PlaceF
 /** What a project's own file says of it. */
 export function readProject(project: string): { name?: string; servePort?: number } {
 	try {
-		const { name, servePort } = JSON.parse(readFileSync(project, "utf8")) as { name?: unknown; servePort?: unknown };
+		const { name, servePort } = readJsonc(project) as { name?: unknown; servePort?: unknown };
 		return { ...(typeof name === "string" && { name }), ...(typeof servePort === "number" && { servePort }) };
 	} catch {
-		// It may have comments in it, or be wrong, which its own tool says better.
+		// Its own tool says better what is wrong with it.
 		return {};
 	}
 }

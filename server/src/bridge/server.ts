@@ -258,7 +258,7 @@ function attach(socket: WebSocket, origin: HttpRequest | LinkedSocket, registry:
 			const scripts = (asked.scripts ?? []).filter(
 				(entry) => isNames(entry?.path) && typeof entry?.hash === "number",
 			);
-			replyOk(socket, msg, { projectPath: map.projectPath, drift: map.compare(scripts, isNames(asked.root) ? asked.root : []) });
+			replyOk(socket, msg, { projectPath: map.projectPath, ...map.compare(scripts, isNames(asked.root) ? asked.root : []) });
 			return;
 		}
 
