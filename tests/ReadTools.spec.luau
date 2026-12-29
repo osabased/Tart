@@ -62,7 +62,12 @@ local function loadTool(name: string, place: any, modules: { [string]: any }?): 
 		end,
 	}
 	stubs.Serialize = Serialize
-	stubs.Query = loadPlugin("Lib/Query", { globals = { game = place.game, typeof = Roblox.typeof or typeof } })
+	stubs.Query = loadPlugin("Lib/Query", { globals = {
+		game = place.game,
+		typeof = function(value: any): string
+			return if type(value) == "table" and value.GetDescendants then "Instance" else (Roblox.typeof or typeof)(value)
+		end,
+	} })
 	return loadPlugin(`Tools/{name}`, { modules = stubs, globals = { game = place.game } })
 end
 

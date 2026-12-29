@@ -86,10 +86,6 @@ local function childrenOf(instance: Instance): { Instance }
 	return if instance == game then Query.Services() else instance:GetChildren()
 end
 
-local function countBelow(instance: Instance): number
-	return if instance == game then #Query.Find() else #instance:GetDescendants()
-end
-
 local function unlisted(count: number): string
 	return if count > 0 then ` +{count}` else ""
 end
@@ -100,7 +96,7 @@ local function addCollapsedLine(state: Walk, sameClass: { Instance }, depth: num
 	local below: number = 0
 	for _, instance in sameClass do
 		Scope.Breathe()
-		local count: number = if isFlat then 0 else countBelow(instance)
+		local count: number = if isFlat then 0 else #Query.Find(instance)
 		below += count
 		if not belowByName[instance.Name] then
 			belowByName[instance.Name] = 0
@@ -141,7 +137,7 @@ local function walk(state: Walk, instance: Instance, depth: number)
 
 	local indent: string = string.rep("  ", depth)
 	if depth >= state.depth then
-		local below: number = countBelow(instance)
+		local below: number = #Query.Find(instance)
 		state.told += below
 		table.insert(state.lines, `{indent}{labelOf(instance)}{unlisted(below)}`)
 		return
@@ -166,7 +162,7 @@ local function walk(state: Walk, instance: Instance, depth: number)
 		local sameClass: { Instance } = childrenByClass[child.ClassName]
 		if #sameClass >= COLLAPSE.minRun then
 			if sameClass[1] == child and state.visited < state.maxNodes then
-				if isFlat == nil then isFlat = countBelow(instance) == #children end
+				if isFlat == nil then isFlat = #Query.Find(instance) == #children end
 				addCollapsedLine(state, sameClass, depth + 1, isFlat :: boolean)
 			end
 			continue
@@ -194,7 +190,7 @@ local function walkRoot(state: Walk, root: Instance)
 	walk(state, root, 0)
 	-- One count of all of it, since asking each of the many that found no room is slow.
 	if state.visited >= state.maxNodes then
-		state.skipped += math.max(1 + countBelow(root) - state.told, 0)
+		state.skipped += math.max(1 + #Query.Find(root) - state.told, 0)
 	end
 end
 
