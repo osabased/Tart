@@ -92,7 +92,7 @@ const edit = [
 	},
 	{
 		name: "place-reads",
-		proves: "search_scripts gives a small script whole by a word in it, by its name and in the whole place, tart.Find a class of the place's own, and a query's rows say whose they are",
+		proves: "search_scripts gives a small script whole by a word in it, by its name and in the whole place, tart.Find a class of the place's own, a query's rows say whose they are, and get_tree counts what Studio does",
 		async run({ studio }) {
 			const path = "ServerScriptService.Fixture.Noisy";
 			const source = await studio.luau(`return game.${path}.Source`);
@@ -105,7 +105,12 @@ const edit = [
 			if (found[0] !== true || found[1] !== 0) problems.push(`tart.Find gave ${JSON.stringify(found)}`);
 			const { data } = await studio.tool("query", { root: path, scope: "self", fields: ["ClassName"] });
 			if (!JSON.stringify(data?.rows).includes(path)) problems.push(`the query gave ${JSON.stringify(data)}`);
-			return { ok: problems.length === 0, value: problems.join("; ") };
+			const [below, all] = await studio.luau("return { #workspace:GetDescendants(), #tart.Find() }");
+			for (const [args, said] of [[{ depth: 1 }, `Workspace +${below}\n`], [{ root: "Workspace", maxNodes: 1 }, `-- ${below} more instances`], [{ maxNodes: 1 }, `-- ${all} more instances`]]) {
+				const { text = "" } = await studio.tool("get_tree", args);
+				if (!text.includes(said)) problems.push(`get_tree(${JSON.stringify(args)}) lacks "${said.trim()}": ${text.slice(0, 300)}`);
+			}
+			return { ok: problems.length === 0, value: problems.join("; ") || `get_tree counted ${below} in Workspace and ${all} in the place` };
 		},
 	},
 	{
