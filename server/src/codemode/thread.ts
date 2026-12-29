@@ -46,7 +46,7 @@ export interface Outcome {
 }
 
 export type ToSandbox = { run: Script } | { answer: Reply; to: number } | { ended: true };
-export type FromSandbox = { call: ToolCall } | { log: string } | { usesLent: true } | { done: Outcome };
+export type FromSandbox = { loaded: true } | { call: ToolCall } | { log: string } | { usesLent: true } | { done: Outcome };
 
 const REASON_BYTES = 512;
 

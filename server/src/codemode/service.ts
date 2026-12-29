@@ -153,12 +153,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 	/** Agents of one client can share this process, and two scripts at once are the sign of it. */
 	let isShared = false;
 	const spill = options.spillStore ?? defaultSpillStore;
-	let executor = options.executor;
-	if (!executor) {
-		const quickJs = new QuickJsExecutor();
-		quickJs.prepare();
-		executor = quickJs;
-	}
+	const executor = options.executor ?? new QuickJsExecutor();
 
 	const listed = metaTools(hybrid, disabled);
 	let placeTools = [...pluginTools.map(({ name }) => name), "define", "libs"].filter((name) => !disabled.has(name));
