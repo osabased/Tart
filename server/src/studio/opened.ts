@@ -51,6 +51,7 @@ export const studio = {
 	/** For a window that shows its place, when there is no plugin of Tart's to be found. */
 	noPluginMs: 10_000,
 	settledWithinMs: 5_000,
+	unlockWaitMs: 50,
 };
 export type StudioMachine = typeof studio;
 
@@ -64,6 +65,8 @@ const NOT_OURS = "somebody else had it open already, so Tart won't close it";
 
 /** Whether what is to be opened has changed since Tart opened its window. Only a new build says so of a project: a build that differs from what it was is somebody's save. */
 function isOutdated({ file, built, project }: PlaceFile, mine: OpenedWindow | undefined): boolean {
+	// The files may be what they were again, but the window was brought up to others since.
+	if (mine && (built || !project) && existsSync(copiesOf(file).played)) return true;
 	if (built) return hashOf(built) !== mine?.hash;
 	return !project && mine !== undefined && hashOf(file) !== mine.hash;
 }
@@ -71,8 +74,8 @@ function isOutdated({ file, built, project }: PlaceFile, mine: OpenedWindow | un
 /** Opens places in Studio windows of their own, and closes those windows and no others. */
 export class OpenedWindows {
 	private readonly windows = new StateFile<OpenedWindow[]>(OPENED, []);
-	/** By file, for whoever wants it opened again. */
-	private readonly closing = new Map<string, Promise<unknown>>();
+	/** By file: the end of what was last asked for its window. */
+	private readonly turns = new Map<string, Promise<void>>();
 
 	constructor(private readonly registry: SessionRegistry, private readonly on: StudioMachine = studio) {
 		registry.refresh = (session) => this.refresh(session);
@@ -83,11 +86,46 @@ export class OpenedWindows {
 		this.windows.write([...this.windows.read().filter(({ file }) => file !== next.file), next]);
 	}
 
-	private async forget(gone: OpenedWindow): Promise<string | undefined> {
-		this.windows.write(this.windows.read().filter((each) => !isSame(each, gone)));
-		for (const copy of Object.values(copiesOf(gone.file))) rmSync(copy, { force: true });
-		await removeLock(gone.file);
-		return gone.project === undefined ? undefined : clearBuild(gone.file, gone.hash);
+	/** One after another for each file, or one would remove what another just put there. An open takes its turn among the starts first. */
+	private inTurn<T>(file: string, work: () => Promise<T>): Promise<T> {
+		const result = (this.turns.get(file) ?? Promise.resolve()).then(work);
+		const done = () => {
+			if (this.turns.get(file) === over) this.turns.delete(file);
+		};
+		const over = result.then(done, done);
+		this.turns.set(file, over);
+		return result;
+	}
+
+	/** Whether a Studio other than `gone` has the file open, as when the person opened it themselves. */
+	private async isOpenElsewhere(file: string, gone: Started | undefined, listed: readonly StudioProcess[]): Promise<boolean> {
+		const holder = lockedBy(file);
+		if (holder === undefined || !this.on.isAlive(holder)) return false;
+		// Something that is no Studio may have the number by now.
+		const isIn = (all: readonly StudioProcess[]) => all.some((each) => each.id === holder && isStudio(each) && !(gone && isSame(each, gone)));
+		return isIn(listed) || isIn(await this.on.list());
+	}
+
+	private isKnown(window: OpenedWindow): boolean {
+		return this.windows.read().some((each) => isSame(each, window));
+	}
+
+	/** Cleans up after a window that has ended, in its file's turn. Gives where it kept what somebody had saved over a build. */
+	private async forget(gone: OpenedWindow, listed: readonly StudioProcess[]): Promise<string | undefined> {
+		const { file, project, hash } = gone;
+		let kept: string | undefined;
+		try {
+			if (!this.isKnown(gone) || (await this.isOpenElsewhere(file, gone, listed))) return undefined;
+			for (const copy of Object.values(copiesOf(file))) rmSync(copy, { force: true });
+			await removeLock(file, lockedBy(file), this.on.unlockWaitMs).catch((err: Error) => log(`${file}.lock stays: ${err.message}`));
+			if (await this.isOpenElsewhere(file, gone, listed)) return undefined;
+			// At once and last, so that the next open finishes what is cut short, and tells of what it kept.
+			kept = project === undefined ? undefined : clearBuild(file, hash);
+			this.windows.write(this.windows.read().filter((each) => !isSame(each, gone)));
+		} catch (err) {
+			log(`the next open cleans up after the window of ${file}: ${(err as Error).message}`);
+		}
+		return kept;
 	}
 
 	/** For tart.status(): what each connected window was opened from, and those that aren't connected. */
@@ -109,18 +147,21 @@ export class OpenedWindows {
 		// Asked again after the bridge was lost: its build is where Studio opens it already.
 		if (place.built && !existsSync(place.built)) place = { ...place, built: undefined };
 		try {
-			return (await this.asOpened(place, asked)) ?? (await this.openAnew(place, asked, say, limits));
+			const work = this.registry.whileServing(this.inTurn(place.file, () => this.asOpened(place, asked)).then((found) => found ?? this.openAnew(place, asked, say)).catch((err) => {
+				if (place.built) rmSync(place.built, { force: true });
+				throw err;
+			}));
+			// A Studio that has been started goes on starting, and until it's up no other may.
+			return await (limits ? untilAborted(work, limits.signal) : work);
 		} finally {
 			// One that failed to connect is open too.
 			if (asked.by !== undefined) this.askedBy(place.file, asked.by);
 		}
 	}
 
-	private openAnew(place: PlaceFile, { discard = false }: Asked, say: (what: string) => void, limits?: CallLimits): Promise<OpenedPlace> {
+	private openAnew(place: PlaceFile, { discard = false }: Asked, say: (what: string) => void): Promise<OpenedPlace> {
 		// Two agents that ask for the same file get the same window, as the second only looks once the first is done.
-		const work = this.registry.whileServing(this.on.oneStart(() => this.openInTurn(place, discard, say)));
-		// A Studio that has been started goes on starting, and until it's up no other may.
-		return limits ? untilAborted(work, limits.signal) : work;
+		return this.on.oneStart(() => this.inTurn(place.file, () => this.openInTurn(place, discard, say)));
 	}
 
 	private askedBy(file: string, chat: number): void {
@@ -128,7 +169,7 @@ export class OpenedWindows {
 		if (mine && !mine.chats?.includes(chat)) this.remember({ ...mine, chats: [...(mine.chats ?? []).filter(this.on.isAlive), chat] });
 	}
 
-	/** The window Tart opened for just this, if it's connected, which takes no look at all of Studio and no turn. */
+	/** The window Tart opened for just this, if it's connected, which takes no look at all of Studio and no turn among the starts. */
 	private async asOpened(place: PlaceFile, { discard }: Asked): Promise<OpenedPlace | undefined> {
 		const { file, built } = place;
 		const mine = this.windows.read().find((window) => window.file === file);
@@ -168,7 +209,7 @@ export class OpenedWindows {
 	}
 
 	/** Has the plugin put into the window what `now` holds and it lacks, as far as that goes without opening it again. */
-	private async bring(session: Session, { file }: OpenedWindow, now: string): Promise<FilesNow> {
+	private async bring(session: Session, { file, hash }: OpenedWindow, now: string): Promise<FilesNow> {
 		const { opened, played } = copiesOf(file);
 		let changes;
 		try {
@@ -181,24 +222,44 @@ export class OpenedWindows {
 		const reply = await this.registry.whileServing(session.call("peer", { action: "update", changes: scripts }));
 		if (reply.isError) throw new Error(textOf(reply.content));
 		const { updated, kept } = reply.structuredContent as { updated: number; kept: string[] };
-		copyFileSync(now, played);
 		const not = [...kept, ...others];
+		// Back at what it was opened with, there is nothing to say of it, unless it lacks some of that.
+		if (hashOf(now) !== hash) copyFileSync(now, played);
+		else if (not.length === 0) rmSync(played, { force: true });
 		return { updated, ...(not.length > 0 && { not }) };
 	}
 
 	private async openInTurn(place: PlaceFile, discard: boolean, say: (what: string) => void): Promise<OpenedPlace> {
+		const saved: string[] = [];
+		const keep = (name: string, kept: string | undefined) => void (kept && saved.push(`what somebody had saved in ${name} is in ${kept} now`));
+		try {
+			const { handle, note } = await this.openKeeping(place, discard, say, keep);
+			return { handle, note: [...saved, note].join("; ") };
+		} catch (err) {
+			// Nobody would be told later.
+			if (saved.length > 0) (err as Error).message += `. And ${saved.join("; ")}`;
+			throw err;
+		}
+	}
+
+	private async openKeeping(place: PlaceFile, discard: boolean, say: (what: string) => void, keep: (name: string, kept: string | undefined) => void): Promise<OpenedPlace> {
 		const { file } = place;
-		await this.closing.get(file);
 		const listed = (await this.on.list()).filter(isStudio);
-		let kept: string | undefined;
-		for (const window of this.windows.read().filter((window) => !listed.some((each) => isSame(each, window)))) {
-			const saved = await this.forget(window);
-			if (window.file === file) kept = saved;
+		const isGone = (window: Started) => !listed.some((each) => isSame(each, window)) || !this.on.isAlive(window.id);
+		for (const window of this.windows.read()) {
+			if (window.file !== file && isGone(window)) keep(basename(window.file), await this.inTurn(window.file, () => this.forget(window, listed)));
 		}
 
-		const mine = this.windows.read().find((window) => window.file === file);
-		const already = listed.find((each) => isWindowOf(each, file, mine));
-		if (!already) return this.start(place, putInPlace(place, mine?.hash) ?? kept, say);
+		const known = this.windows.read().find((window) => window.file === file);
+		if (known && isGone(known)) keep("the last build", await this.forget(known, listed));
+		const mine = known && !isGone(known) ? known : undefined;
+		const already = listed.find((each) => isWindowOf(each, file, mine) && !isGone(each));
+		const startNew = async (was?: string) => {
+			if (place.built && (await this.isOpenElsewhere(file, known, listed))) throw this.stale(place, "somebody else has just opened it, so only the user can");
+			keep("the last build", putInPlace(place, was));
+			return this.start(place, say);
+		};
+		if (!already) return startNew(known?.hash);
 
 		if (!isOutdated(place, mine)) {
 			if (place.built) clearBuild(place.built, mine!.hash);
@@ -208,27 +269,27 @@ export class OpenedWindows {
 		const session = await this.sessionOf(already);
 		if (session?.tests.live.length) throw this.stale(place, "a playtest is running in it. Stop that first");
 		try {
-			await this.end(session, mine, listed, discard);
+			keep("the last build", await this.end(session, mine, listed, discard));
 		} catch (err) {
 			throw this.stale(place, (err as Error).message);
 		}
-		const opened = await this.start(place, putInPlace(place), say);
+		const opened = await startNew(mine?.hash);
 		return { ...opened, note: `${place.project ? "its files" : "the file"} had changed, so the window it was open in was closed for this new one, without what was changed there; ${opened.note}` };
 	}
 
-	private stale({ file, built, project }: PlaceFile, why: string): Error {
-		if (built) rmSync(built, { force: true });
+	private stale({ file, project }: PlaceFile, why: string): Error {
 		return new Error(`${basename(file)} is open, but without what ${project ?? "the file"} holds now, and that window couldn't be closed for the new one: ${why}`);
 	}
 
-	private async start({ file, project, tools }: PlaceFile, kept: string | undefined, say: (what: string) => void): Promise<OpenedPlace> {
+	private async start({ file, project, tools }: PlaceFile, say: (what: string) => void): Promise<OpenedPlace> {
 		if (!existsSync(file)) throw new Error(`${file} is gone. Open it again`);
 		const hash = hashOf(file);
-		const { opened: copy } = copiesOf(file);
+		const { opened: copy, played } = copiesOf(file);
 		mkdirSync(dirname(copy), { recursive: true });
+		rmSync(played, { force: true });
 		copyFileSync(file, copy);
 		const handle = await this.connected(file, undefined, say, (opened) => this.remember({ ...opened, file, project, tools, hash }));
-		return { handle, note: [kept && `what somebody had saved in the last build is in ${kept} now`, CLOSE_IT].filter(Boolean).join("; ") };
+		return { handle, note: CLOSE_IT };
 	}
 
 	/** The window's handle, once its plugin is there. */
@@ -309,14 +370,13 @@ export class OpenedWindows {
 	async close(session: Session, discard: boolean): Promise<string> {
 		const id = await this.processOf(session);
 		const mine = this.windows.read().find((window) => window.id === id);
-		const work = this.registry.whileServing(this.on.list().then((listed) => this.end(session, mine, listed.filter(isStudio), discard)));
-		if (mine) this.closing.set(mine.file, work.catch(() => {}));
-		try {
-			const kept = await work;
-			return `closed ${basename(mine!.file)}; nothing that was changed in it was saved${kept ? `, but for what somebody had saved in it before: ${kept}` : ""}`;
-		} finally {
-			if (mine) this.closing.delete(mine.file);
-		}
+		const end = async () => {
+			// Somebody else closed it, or opened it anew, while this waited for its turn.
+			if (mine && !this.isKnown(mine) && !this.on.isAlive(mine.id)) return undefined;
+			return this.end(session, mine, (await this.on.list()).filter(isStudio), discard);
+		};
+		const kept = await this.registry.whileServing(mine ? this.inTurn(mine.file, end) : end());
+		return `closed ${basename(mine!.file)}; nothing that was changed in it was saved${kept ? `, but for what somebody had saved in it before: ${kept}` : ""}`;
 	}
 
 	/**
@@ -339,13 +399,15 @@ export class OpenedWindows {
 		// Its tests' server and clients outlive it.
 		const isTest = ({ command }: StudioProcess) => isTestOf(command, mine.file) === true && Number(/-editpid (\d+)/i.exec(command)?.[1] ?? mine.id) === mine.id;
 		if (session) session.isEnding = true;
-		await this.on.endAll((each) => isTest(each) || (isSame(each, mine) && isTitleOf(each.title, mine.file)), listed);
-		if (this.on.isAlive(mine.id) && (await this.on.list()).some((each) => isSame(each, mine))) {
+		try {
+			await this.on.endAll((each) => isTest(each) || (isSame(each, mine) && isTitleOf(each.title, mine.file)), listed);
+			if (this.on.isAlive(mine.id) && (await this.on.list()).some((each) => isSame(each, mine))) throw refuse("this window went on to another place just now");
+		} catch (err) {
 			if (session) session.isEnding = false;
-			throw refuse("this window went on to another place just now");
+			throw err;
 		}
 		for (const until = Date.now() + this.on.settledWithinMs; session?.isOpen && Date.now() < until; ) await sleep(20);
-		return this.forget(mine);
+		return this.forget(mine, listed);
 	}
 
 	/** Why the person may want the window, or undefined when nobody but Tart has touched it. */

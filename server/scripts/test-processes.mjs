@@ -7,7 +7,7 @@ import { connect, createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, test } from "node:test";
-import { endUnchanged, isAlive, powershell, processesConnectedTo, removeLock } from "../dist/studio/processes.js";
+import { endUnchanged, isAlive, lockedBy, powershell, processesConnectedTo, removeLock } from "../dist/studio/processes.js";
 import { oneStart } from "../dist/studio/starts.js";
 import { until, wait } from "./harness.mjs";
 
@@ -54,17 +54,26 @@ describe("the machine's own processes", { skip: !isWindows }, () => {
 		await endUnchanged([wanted]);
 	});
 
-	test("everything else goes on while Windows holds on to a lock file", async (t) => {
+	test("a lock file that Windows holds on to is removed once it's free, unless another Studio took it over, and nothing else waits", async (t) => {
 		const folder = mkdtempSync(join(tmpdir(), "tart-lock-"));
-		const lock = join(folder, "Shop.rbxl.lock");
-		writeFileSync(lock, "");
-		const holder = spawn("powershell", ["-NoProfile", "-Command", "$held = [IO.File]::Open($env:LOCK, 'Open', 'Read', 'Read'); 'held'; $null = [Console]::In.ReadLine(); $held.Dispose()"], { env: { ...process.env, LOCK: lock }, windowsHide: true });
+		const file = join(folder, "Shop.rbxl");
+		writeFileSync(`${file}.lock`, "");
+		// Writes the line it gets into the lock, and lets go at the next.
+		const script = "$ErrorActionPreference = 'Stop'; $held = [IO.File]::Open($env:LOCK, 'Open', 'ReadWrite', 'Read'); 'held'; $bytes = [Text.Encoding]::ASCII.GetBytes([Console]::In.ReadLine()); $held.Write($bytes, 0, $bytes.Length); $held.Flush(); 'written'; $null = [Console]::In.ReadLine(); $held.Dispose()";
+		const holder = spawn("powershell", ["-NoProfile", "-Command", script], { env: { ...process.env, LOCK: `${file}.lock` }, windowsHide: true });
 		t.after(() => (holder.kill(), rmSync(folder, { force: true, recursive: true, maxRetries: 10 })));
+		await Promise.race([once(holder.stdout, "data"), once(holder, "exit").then(() => assert.fail("nothing held the lock"))]);
+
+		const removing = removeLock(file);
+		holder.stdin.write(`${process.pid}\n`);
 		await once(holder.stdout, "data");
-		// Only a process that isn't blocked gets to say so in time.
-		setTimeout(() => holder.stdin.end("\n"), 20);
-		await removeLock(join(folder, "Shop.rbxl"));
-		assert.equal(existsSync(lock), false);
+		await removing;
+		assert.equal(lockedBy(file), process.pid);
+
+		const removingOwn = removeLock(file, process.pid);
+		holder.stdin.end("\n");
+		await removingOwn;
+		assert.equal(existsSync(`${file}.lock`), false);
 	});
 
 	test("a connection's other end is known by its process", async (t) => {
