@@ -127,8 +127,8 @@ Events normally fire and move on. `"blocking": true` makes the schedule wait. Us
 
 ## Limits
 
-- 200 events and 8 players. The whole call has 5 minutes, starting the playtest included, and keeps the last 35 seconds for its report. An event timed past that is refused, a `duration` past it is cut short, and the reply says so.
-- All events compile before the clock starts, so a syntax error stops the run up front.
+- 200 events and 8 players. The whole call has 5 minutes, starting the playtest included, and keeps the last 35 seconds for its report. An event timed past that is refused or never starts, a `duration` past it is cut short, and the reply says so.
+- A context's events all compile before its clock starts, so a syntax error keeps every one of them from running. The other contexts still run theirs.
 - The report's text cuts a string in `ctx` at 400 characters; `data.ctx` has it whole.
 - Slow network or another device: `run_timeline` has no option for either. Start the test first with `playtest { action = "start", lag = 100, device = "phone" }` and the timeline runs in it. `playtest` with `scripts` keeps both when it restarts the test, and Studio's own settings come back afterwards.
 - Frame-exact repeats: use [r-engine](https://github.com/Anime-Vanguards/r-engine) if it is installed.

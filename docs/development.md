@@ -80,7 +80,7 @@ which is after Studio has signed in. Play Solo runs in the window's own process 
 multiplayer test that a check starts past Tart, with `StudioTestService` itself, is in nobody's queue, so start it through
 `playtest`.
 
-A built server is picked up by itself: the background process restarts once no call is running. Open chats keep the old
+A built server is picked up by itself: the background process restarts once no call or playtest is running. Open chats keep the old
 one until a new session. After a change to `sandbox-worker.ts` or what it imports, one whose sandbox isn't running yet can't
 run scripts any more and says that it needs a new session. Copy `Tart.rbxmx` to Studio's plugins folder. Restart Studio then, unless its
 setting `ReloadLocalPluginsOnChange` is on.

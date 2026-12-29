@@ -363,4 +363,5 @@ never get a release. `gh api repos/Roblox/libmp/commits?per_page=10` against the
 header in `LibMP.luau`. On new commits, rebuild `LibMP.luau` from main (`src/README.md`), refresh
 `libmp-api.md` / `libmp-guide.md` (from `docs/api-reference.md` and `docs/SKILL.md`), `scopes/` (from
 `docs/ALL-SCOPES.md`) and `examples/` (from `examples/luau/`), then reread "Capturing without costing frames" and "Digging deeper" in the how-to against
-what changed.
+what changed. Check `src/plugin/Lib/CaptureLog.luau` against it too: it reads the capture's bytes itself, and for a
+format version it doesn't know every report falls back to LibMP's much slower iterator without saying so.

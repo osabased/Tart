@@ -348,6 +348,8 @@ return perFrame
 The methods are in [libmp-api.md](libmp-api.md). What catches people out:
 
 - Dispose iterators first, then the session.
+- The iterator takes about 15 µs an entry, some 7 s for a 2 s capture, and `run_luau` stops after 10 s. Rewind to
+  the frames you need, or pass `timeoutSeconds`, up to 60.
 - Scopes cross frames: use `EnterTimestampFrameLocal` (clamped to the frame start) and handle
   `IsThreadFrameEnd` for scopes still open — that's what `Profile.Analyze` does.
 - `Fetch*` returns plain tables (use these). `Get*` returns views invalidated by the next call —

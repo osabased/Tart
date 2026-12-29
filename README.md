@@ -58,7 +58,7 @@ They imitate Roblox, so confirm the final result in Studio with Tart.
 
 ## Setup
 
-You need **Node 20 or newer**, **git** and **Rojo 7.7** on your `PATH`. With Rokit, `rokit install` in the cloned folder gets Rojo.
+You need **Node 22.13 or newer**, **git** and **Rojo 7.7** on your `PATH`. With Rokit, `rokit install` in the cloned folder gets Rojo.
 
 1. Clone and build. This also makes the Studio plugin, `Tart.rbxmx`.
 
@@ -208,7 +208,7 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TART_PROJECT` | nearest `default.project.json` | The Rojo project that `apply_fix` and drift checks use. |
+| `TART_PROJECT` | nearest `default.project.json` | The Rojo project that `apply_fix`, drift checks and `tart.sync` use. |
 | `TART_MODE` | `code` | `code` gives the agent only `execute`. `hybrid` adds `run_luau`, `query` and `playtest` as tools of their own. `classic` lists every tool. |
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. The contact sheets in `views` go after 30 days. |
