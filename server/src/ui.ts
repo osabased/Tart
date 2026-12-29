@@ -247,26 +247,55 @@ function drawText(surface: Surface, node: UiNode, s: number): void {
 	}
 }
 
-const assetCache = new Map<number, { bytes: Uint8ClampedArray; pw: number; ph: number } | null>();
+interface Source {
+	bytes: Uint8ClampedArray | Buffer;
+	pw: number;
+	ph: number;
+	/** Width by height, as it was before it was shrunk. */
+	ratio: number;
+}
+
+/** Enough for a layout: a 4K picture would hold 64 MB, and each slot that shows it would average all of them. */
+const MAX_ASSET_SIDE = 512;
+const MAX_CACHED_BYTES = 32 * 1024 * 1024;
+
+/** The one drawn last is at the end. */
+const assetCache = new Map<number, Source>();
+let cachedBytes = 0;
+/** What the scene that is being drawn found no picture for. The next one looks again, since it may be there by then. */
+const missing = new Set<number>();
+
+function loadAsset(asset: number): Source | undefined {
+	if (missing.has(asset)) return undefined;
+	const file = readAssets()[String(asset)];
+	const decoded = file && existsSync(file) ? decodePng(readFileSync(file)) : undefined;
+	if (!decoded) {
+		missing.add(asset);
+		return undefined;
+	}
+	const { width, height } = decoded;
+	const scale = MAX_ASSET_SIDE / Math.max(width, height);
+	const { pixels: bytes, width: pw, height: ph } = scale < 1 ? decoded.shrunk(Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale))) : decoded;
+	cachedBytes += bytes.length;
+	for (const [oldest, { bytes }] of assetCache) {
+		if (cachedBytes <= MAX_CACHED_BYTES) break;
+		assetCache.delete(oldest);
+		cachedBytes -= bytes.length;
+	}
+	return { bytes, pw, ph, ratio: width / height };
+}
 
 /** Pixels shipped by the plugin (an EditableImage), or read from the PNG this server uploaded as that asset. */
-function sourcePixels(image: NonNullable<UiNode["image"]>): { bytes: Uint8ClampedArray | Buffer; pw: number; ph: number } | undefined {
+function sourcePixels(image: NonNullable<UiNode["image"]>): Source | undefined {
 	if (image.px && image.pw && image.ph) {
 		const bytes = Buffer.from(image.px, "base64");
-		return bytes.length === image.pw * image.ph * 4 ? { bytes, pw: image.pw, ph: image.ph } : undefined;
+		return bytes.length === image.pw * image.ph * 4 ? { bytes, pw: image.pw, ph: image.ph, ratio: image.pw / image.ph } : undefined;
 	}
 	if (image.asset === undefined) return undefined;
-	let cached = assetCache.get(image.asset);
-	if (cached === undefined) {
-		cached = null;
-		const file = readAssets()[String(image.asset)];
-		if (file && existsSync(file)) {
-			const decoded = decodePng(readFileSync(file));
-			if (decoded) cached = { bytes: decoded.pixels, pw: decoded.width, ph: decoded.height };
-		}
-		assetCache.set(image.asset, cached);
-	}
-	return cached ?? undefined;
+	const source = assetCache.get(image.asset) ?? loadAsset(image.asset);
+	assetCache.delete(image.asset);
+	if (source) assetCache.set(image.asset, source);
+	return source;
 }
 
 function drawImage(surface: Surface, node: UiNode, box: Box, s: number): void {
@@ -280,14 +309,13 @@ function drawImage(surface: Surface, node: UiNode, box: Box, s: number): void {
 
 	const source = sourcePixels(image);
 	if (source) {
-		const { bytes, pw, ph } = source;
+		const { bytes, pw, ph, ratio } = source;
 		// Fit letterboxes the whole picture inside the box; Stretch (and everything else) fills it.
 		let fitW = box.hw * 2;
 		let fitH = box.hh * 2;
 		if (image.fit && !image.tile) {
-			const k = Math.min(fitW / pw, fitH / ph);
-			fitW = pw * k;
-			fitH = ph * k;
+			fitW = Math.min(fitW, fitH * ratio);
+			fitH = fitW / ratio;
 		}
 		const offX = box.hw - fitW / 2;
 		const offY = box.hh - fitH / 2;
@@ -389,6 +417,7 @@ export function renderUiScene(scene: UiScene): { surface: Surface; note: string 
 	const width = Math.max(1, Math.round(scene.width * s));
 	const height = Math.max(1, Math.round(scene.height * s));
 	const surface = new Surface(width, height);
+	missing.clear();
 
 	for (const node of scene.nodes ?? []) {
 		if (typeof node.x !== "number" || typeof node.w !== "number") continue;

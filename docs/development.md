@@ -81,7 +81,8 @@ multiplayer test that a check starts past Tart, with `StudioTestService` itself,
 `playtest`.
 
 A built server is picked up by itself: the background process restarts once no call is running. Open chats keep the old
-one until a new session. Copy `Tart.rbxmx` to Studio's plugins folder. Restart Studio then, unless its
+one until a new session. After a change to `sandbox-worker.ts` or what it imports, one whose sandbox isn't running yet can't
+run scripts any more and says that it needs a new session. Copy `Tart.rbxmx` to Studio's plugins folder. Restart Studio then, unless its
 setting `ReloadLocalPluginsOnChange` is on.
 
 ## With real agents

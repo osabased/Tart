@@ -93,6 +93,25 @@ describe("SpillStore", () => {
 		assert.equal(read, text);
 	});
 
+	it("never cuts a character in half, in a page or around a match", () => {
+		const store = new SpillStore();
+		for (const start of ["", "a"]) {
+			const gifts = start + "🎁".repeat(9_000);
+			const text = `${gifts}needle${gifts}`;
+			assert.ok(store.cap(text, 8_000).isWellFormed());
+			const id = store.hold(text);
+			assert.ok(store.read(id, { grep: "needle" }).text.isWellFormed());
+			let read = "";
+			for (let page: string | undefined; page !== ""; read += page) {
+				page = store.read(id, { offset: read.length }).text.split("\n…[")[0]!;
+				assert.ok(page.isWellFormed());
+			}
+			assert.equal(read, text);
+		}
+		assert.match(store.read(store.hold("🎁🎁"), { limit: 1 }).text, /next page \{offset:2\}/);
+		assert.equal(store.read(store.hold("🎁🎀"), { offset: 1 }).text, "🎀");
+	});
+
 	it("gives up on a grep that would never end", () => {
 		const store = new SpillStore();
 		const id = store.hold(`${"a".repeat(60)}!`);
@@ -453,6 +472,53 @@ describe("codeModeService token efficiency", () => {
 		const text = await run("return tart.run_luau({ code: 'x' });");
 		assert.ok(text.length < DEFAULT_MAX_RETURN_CHARS + 200);
 		assert.match(text, /…\[rows 1-\d+ of 150000\./);
+	});
+
+	it("shows a whole page of a clipped reply when a script returns a longer one", async () => {
+		const { run } = serve(pluginTools, ok);
+		const held = defaultSpillStore.hold(Array.from({ length: 6_000 }, (_, i) => `row ${i}`).join("\n"));
+		const page = await run(`return await tart.out("${held}")`);
+		assert.ok(page.length > 11_000);
+		assert.equal(await run(`return await tart.out("${held}", { limit: 20000 })`), page);
+		const matches = await run(`return await tart.out("${held}", { grep: "row", limit: 20000 })`);
+		assert.ok(matches.length > 11_000 && !matches.includes("tart.out("));
+	});
+
+	it("gives a script that steps by the limit it asked for everything", async () => {
+		const { run } = serve(pluginTools, ok);
+		const text = "0123456789".repeat(5_000);
+		const held = defaultSpillStore.hold(text);
+		const code = `let all = ""; for (let offset = 0; offset < 50000; offset += 20000) all += (await tart.out("${held}", { offset, limit: 20000 })).text.split("\\n…[")[0]; return all.length`;
+		assert.equal(await run(code), "50000");
+	});
+
+	it("gives all of a reply that fits the limit asked for, for a script to work on", async () => {
+		const { run } = serve(pluginTools, ok);
+		const held = defaultSpillStore.hold(JSON.stringify(Array.from({ length: 3_000 }, (_, i) => `row ${i}`)));
+		assert.equal(await run(`return JSON.parse((await tart.out("${held}", { limit: 40000 })).text).length`), "3000");
+	});
+
+	it("takes a RegExp for tart.out's grep, and refuses what it doesn't know", async () => {
+		const { run } = serve(pluginTools, ok);
+		const held = defaultSpillStore.hold("row 1\nrow 2\nrow 3");
+		const out = (options: string) => run(`return await tart.out("${held}", ${options})`);
+		assert.equal(await out("{ grep: /row 2/ }"), "2: row 2");
+		assert.equal(await out("{ grep: 'row 2', offset: undefined, limit: null }"), "2: row 2");
+		assert.match(await out("{ pattern: 'row 2' }"), /^Error: tart\.out has no "pattern"\. Use out\(id,\{offset\?,limit\?,grep\?\}\)$/);
+		assert.match(await out("{ grep: 2 }"), /can't take grep: 2/);
+		assert.match(await out("{ offset: -200 }"), /can't take offset: -200/);
+		assert.match(await run("return tart.search_scripts({ query: /a/ })"), /can't take query/);
+	});
+
+	it("answers in whole characters, though a script cut one in half", async () => {
+		const { run } = serve(pluginTools, ok);
+		for (const code of ["return { a: 'x' + '🎁'.repeat(9_000) }", "return { a: '🎁'.repeat(9_000) }", "return ['x' + '🎁'.repeat(300), 'y'.repeat(20_000)]"]) {
+			const text = await run(code);
+			assert.ok(text.isWellFormed() && !text.includes("�"), code);
+		}
+		for (const code of ["return 'x🎁'.slice(0, 2)", "throw new Error('x🎁'.slice(0, 2))", "console.log('x🎁'.slice(0, 2))"]) {
+			assert.match(await run(code), /x�$/, code);
+		}
 	});
 
 	it("takes several words to search for as a list", async () => {

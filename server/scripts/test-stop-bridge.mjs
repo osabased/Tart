@@ -1,6 +1,7 @@
 // --stop-bridge has to end the bridge that holds the port, and nothing else.
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { dirname, join } from "node:path";
@@ -23,6 +24,27 @@ test("stops the bridge while a window is connected, then finds none", async () =
 		assert.equal(await stop(box), "No bridge is running.");
 	} finally {
 		bridge.kill();
+		box.remove();
+	}
+});
+
+test("the bridge that is to replace another takes the port once that one is gone", async () => {
+	const box = await sandbox();
+	const start = (...args) => spawn(process.execPath, [entry, "--bridge", ...args], { env: box.env, stdio: "ignore" });
+	const bridge = start();
+	await (await connectPlugin(box)).close();
+	const next = start(String(bridge.pid));
+	try {
+		// One that no other asked for finds the port taken and has nothing to do.
+		assert.deepEqual(await once(start(), "exit"), [0, null]);
+		assert.equal(next.exitCode, null);
+		const gone = once(bridge, "exit");
+		bridge.kill();
+		await gone;
+		await connectPlugin(box);
+	} finally {
+		bridge.kill();
+		next.kill();
 		box.remove();
 	}
 });
