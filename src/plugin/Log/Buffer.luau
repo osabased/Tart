@@ -30,6 +30,8 @@ local SEVERITY: { [Enum.MessageType]: string } = {
 }
 
 local Buffer = {
+	-- Tells this log from every other one, such as that of the playtest before, whose cursors began at 0 too.
+	id = `{os.time()}-{math.random(2 ^ 31 - 1)}`,
 	-- Total entries ever written, so it doubles as a cursor that never repeats.
 	written = 0,
 	-- What Tart's own logpoints print. Lines holding it are left out, so nobody pays to read them.

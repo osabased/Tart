@@ -42,6 +42,11 @@ local MAX_VIEWS = 24
 -- What Studio's own cameras can do.
 local MIN_FOV, MAX_FOV = 1, 120
 
+-- What is as wide and flat as Studio's baseplates is what a build stands on.
+local GROUND_WIDTH, GROUND_HEIGHT = 512, 32
+-- A SpawnLocation's. Where nothing is larger, terrain is what was built.
+local SPAWN_WIDTH = 12
+
 -- For a UI that never holds still.
 local UI_TIMEOUT = 0.5
 local AS_SEEN = "player"
@@ -106,8 +111,22 @@ Tool.Definition = {
 
 local CAMERA_FIELDS: { [string]: any } = Tool.Definition.inputSchema.properties.cameras.items.properties
 
-local function computeBounds(target: Instance): (Vector3, Vector3)
-	if target:IsA("Model") then
+local function isGround(size: Vector3): boolean
+	return math.min(size.X, size.Z) >= GROUND_WIDTH and size.Y <= GROUND_HEIGHT
+end
+
+local function hasTerrain(): boolean
+	local ok, cells = pcall(function(): number
+		return (workspace :: any).Terrain:CountCells()
+	end)
+	return ok and cells > 0
+end
+
+-- The middle and size of what is framed, and what that leaves out.
+local function computeBounds(target: Instance): (Vector3, Vector3, string?)
+	-- The workspace is a model too, but its box has the baseplate and all of the terrain in it.
+	local isWorkspace = target == workspace
+	if target:IsA("Model") and not isWorkspace then
 		local cf, size = target:GetBoundingBox()
 		return cf.Position, size
 	end
@@ -117,20 +136,25 @@ local function computeBounds(target: Instance): (Vector3, Vector3)
 
 	local minV = Vector3.new(math.huge, math.huge, math.huge)
 	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
-	local found = false
+	local found, largest = false, 0
 	for _, d in target:GetDescendants() do
-		if d:IsA("BasePart") and d.Name ~= "Baseplate" and d.Name ~= "Terrain" then
+		if d:IsA("BasePart") and d.Name ~= "Baseplate" and d.Name ~= "Terrain" and not (isWorkspace and isGround(d.Size)) then
 			found = true
+			largest = math.max(largest, d.Size.X, d.Size.Y, d.Size.Z)
 			local p = d.Position
 			local half = d.Size * 0.5
 			minV = Vector3.new(math.min(minV.X, p.X - half.X), math.min(minV.Y, p.Y - half.Y), math.min(minV.Z, p.Z - half.Z))
 			maxV = Vector3.new(math.max(maxV.X, p.X + half.X), math.max(maxV.Y, p.Y + half.Y), math.max(maxV.Z, p.Z + half.Z))
 		end
 	end
-	if not found then
-		return Vector3.zero, Vector3.new(40, 40, 40)
+	local isOnTerrain = isWorkspace and hasTerrain()
+	-- A place that is all ground is seen whole.
+	if isWorkspace and (not found or isOnTerrain and largest <= SPAWN_WIDTH) then
+		local cf, size = (target :: any):GetBoundingBox()
+		return cf.Position, size
 	end
-	return (minV + maxV) * 0.5, maxV - minV
+	if not found then return Vector3.zero, Vector3.new(40, 40, 40) end
+	return (minV + maxV) * 0.5, maxV - minV, if isOnTerrain then ", terrain left out" else nil
 end
 
 -- A game may move its UI to a new size over some frames. Returns false for one that is still moving.
@@ -267,13 +291,13 @@ local function planShots(arguments: Arguments, camera: Camera, unmet: { string }
 			end
 			target = resolved
 		end
-		local center, size = computeBounds(target)
+		local center, size, leftOut = computeBounds(target)
 		local radius = math.max(size.Magnitude * 0.5, 4)
 		local distance = (radius / math.sin(math.rad(math.clamp(camera.FieldOfView, 20, 100)) * 0.5)) * 1.15
 		for _, angle in angles do
 			add(angle, center + ANGLE_DIRS[angle] * distance, center)
 		end
-		subject = ` of {target:GetFullName()} (size {math.floor(size.X)}x{math.floor(size.Y)}x{math.floor(size.Z)})`
+		subject = ` of {target:GetFullName()} (size {math.floor(size.X)}x{math.floor(size.Y)}x{math.floor(size.Z)}{leftOut or ""})`
 	elseif hasTarget then
 		table.insert(unmet, "target is only what angles go around, so cameras alone don't use it")
 	end

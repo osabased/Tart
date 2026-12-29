@@ -47,6 +47,10 @@ Tool.Definition = {
 				description = "Only lines logged in the last this many seconds.",
 				minimum = 1,
 			},
+			onlyNew = {
+				type = "boolean",
+				description = "Only lines logged since your last get_logs of that context, whatever it showed.",
+			},
 			raw = {
 				type = "boolean";
 				description = "One full line per message. By default a time covers the lines after it, plain prints have no "
@@ -95,8 +99,28 @@ local function renderRaw(entries: { Buffer.Entry }, messages: { Fold.Message }):
 	return lines
 end
 
-function Tool.Run(arguments: { count: number?, severity: string?, sinceSeconds: number?, match: string?, raw: boolean? }): Result
+type Arguments = {
+	count: number?,
+	severity: string?,
+	sinceSeconds: number?,
+	match: string?,
+	raw: boolean?,
+	onlyNew: boolean?,
+	-- The server sends how far the chat has read each log it knows.
+	_readTo: { [string]: number }?,
+}
+
+function Tool.Run(arguments: Arguments): Result
 	local all, dropped = Buffer.Since(0)
+	local written: number = Buffer.written
+	-- Nil for a log this chat hasn't read, which is all new.
+	local after: number? = if arguments.onlyNew and arguments._readTo then arguments._readTo[Buffer.id] else nil
+	if after then dropped = math.max(dropped - after, 0) end
+	local function answer(text: string): Result
+		local reply: Result = Reply.Text(text)
+		reply.readTo = { [Buffer.id] = written }
+		return reply
+	end
 	local severity = arguments.severity
 	local match = arguments.match
 	local cutoff = if arguments.sinceSeconds then os.time() - arguments.sinceSeconds else nil
@@ -113,6 +137,9 @@ function Tool.Run(arguments: { count: number?, severity: string?, sinceSeconds: 
 	local kept: { Fold.Message } = {}
 	local keptLines: number = 0
 	for _, message in Fold.Messages(all) do
+		if after and all[message.last].cursor <= after then
+			continue
+		end
 		if severity and message.severity ~= severity then
 			continue
 		end
@@ -132,7 +159,7 @@ function Tool.Run(arguments: { count: number?, severity: string?, sinceSeconds: 
 
 	if #kept == 0 then
 		local gone: string = if dropped > 0 then `; {dropped} older lines are no longer held` else ""
-		return Reply.Text(`no log lines matched{gone}`)
+		return answer(`no log lines matched{if after then " since your last get_logs" else ""}{gone}`)
 	end
 
 	-- Counted in Studio's lines, but a message is never cut in two.
@@ -148,10 +175,10 @@ function Tool.Run(arguments: { count: number?, severity: string?, sinceSeconds: 
 
 	if first > 1 or dropped > 0 then
 		local gone: string = if dropped > 0 then `, {dropped} older no longer held` else ""
-		table.insert(lines, 1, `-- the last {shownLines} of {keptLines} lines{gone}`)
+		table.insert(lines, 1, `-- the last {shownLines} of {keptLines}{if after then " new" else ""} lines{gone}`)
 	end
 
-	return Reply.Text(table.concat(lines, "\n"))
+	return answer(table.concat(lines, "\n"))
 end
 
 return Tool

@@ -35,7 +35,7 @@ The state is `updates/state { server, plugin, rojo, running, head, git, gitProbl
   `tart.sync` puts that very script back by itself. Another version of it is offered again.
 - **running / head** — the commit this server process started from vs. what its checkout is at
   now. They count as the same while the running build still matches the source. After an update the shared bridge restarts itself onto the new build once no call or playtest
-  is running, but a chat that is already open keeps the old one until you start a new session. While
+  is running, but a chat that is already open keeps the old one until you start a new session, or stops running scripts and says why. While
   the two differ the panel says so. Applying the server update also refreshes the plugin row, since the new
   checkout usually brings a new build. If the update changes the protocol version, the restarted bridge
   refuses the old plugin for everything but updates: the panel says `refused`, and its Update buttons still work.

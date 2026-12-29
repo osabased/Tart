@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { appendFileSync, cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { RequestLimits } from "../limits.js";
@@ -49,6 +52,109 @@ describe("a tool's name", () => {
 
 	it("open gives a place that says its name and what it is", async () => {
 		assert.deepEqual(await calls('const o = await tart.open("a.rbxl"); if (o.name !== "Game_ab12" || !o.text.match(/is open/) || o.data !== undefined) throw new Error("no"); await o.get_tree()'), [["open", { file: "a.rbxl" }, undefined], ["get_tree", {}, "Game_ab12"]]);
+	});
+});
+
+describe("a script that is one whole function", () => {
+	it("is told from one below a line of slashes at once", async () => {
+		const line = "/".repeat(5_000);
+		const { value } = await shared.execute(`${line}\n${line}\nconst a = 1;\nreturn a;`, { deadline: new Deadline(5_000), tools: [], invoke: async () => ({ value: {} }) });
+		assert.equal(value, 1);
+	});
+
+	const answered = async (code: string) => {
+		let calls = 0;
+		const { value, error, returned } = await shared.execute(code, { deadline: new Deadline(5_000), tools: ["run_luau"], invoke: async () => (calls++, { value: { data: 7 } }) });
+		assert.equal(error, undefined, code);
+		return { calls, value, returned: returned !== undefined };
+	};
+	const BODY = '{\n\tconst r = await tart.run_luau({ code: "x" });\n\treturn r.data;\n}';
+
+	it("runs, in every way one is written", async () => {
+		for (const code of [
+			`async () => ${BODY}`,
+			`// what it does\n/* and */ /* why */\nasync () => ${BODY};\n`,
+			`(async () => ${BODY})`,
+			`async function () ${BODY}`,
+			`async function main() ${BODY}`,
+			`async function main() ${BODY} // done`,
+			`async function main(): Promise<number> ${BODY}`,
+			`async function main() ${BODY.replace("return r.data", "return r ? r.data : main()")}`,
+			`async function main() ${BODY}; /* done */\n// { and out }\n`,
+			`async () => ${BODY}; // done`,
+			`async (): Promise<number> => ${BODY}`,
+			`async (tart) => ${BODY}`,
+			`(async () => ${BODY})();`,
+			`(async function () ${BODY});`,
+			`(async function () ${BODY}());`,
+			`((async function main() ${BODY})) // done`,
+			`(async () => ${BODY})().catch((err) => console.error(err)); // done`,
+			`(async (): Promise<number> => ${BODY}); // done`,
+			`((tart) => ${BODY.replace("await ", "").replace("return r.data", "return r.then((all) => all.data)")})`,
+			`async function main() ${BODY}\nreturn await main();`,
+		]) {
+			assert.deepEqual(await answered(code), { calls: 1, value: 7, returned: true }, code);
+		}
+	});
+
+	it("keeps a string at its end that looks like a comment", async () => {
+		for (const code of ['async () => "ready; // ok"', 'function main() { return "ready; // ok" }']) assert.equal((await answered(code)).value, "ready; // ok", code);
+	});
+
+	it("may have a line in it that begins with a bracket", async () => {
+		assert.equal((await answered("function main() {\n[1, 2].forEach((n) => n);\nif (tart) {}\n(() => {})();\nreturn 7;\n}")).value, 7);
+	});
+
+	it("has returned nothing when it doesn't, like any other script", async () => {
+		for (const code of ['async () => { await tart.run_luau({ code: "x" }); }', '(async () => { await tart.run_luau({ code: "x" }); })();', 'await tart.run_luau({ code: "x" });']) {
+			assert.deepEqual(await answered(code), { calls: 1, value: undefined, returned: false }, code);
+		}
+	});
+
+	it("isn't a helper with a line below that would call it in brackets", async () => {
+		for (const line of ['(() => { console.log(check("a")); })();', '  (() => { console.log(check("a")); })(); // {}', '(() => { console.log(check("a")); })(); // {}', '["a"].forEach((one) => console.log(check(one)));', 'console.log(check("a"));']) {
+			const { error, logs } = await run(`function check(one) {\n\treturn one + 1;\n}\n${line}`);
+			assert.deepEqual([error, logs], [undefined, ["a1"]], line);
+		}
+		for (const start of ["async function", "async /* a */ function", "/* a */ async /* b */ /* c */ function /* d */", "async // a\nfunction", "// a\rfunction", "function*", "function /* a */ *"]) {
+			const { logs } = await run(`${start} check() { console.log("wrong"); }\n(() => console.log("right"))();`);
+			assert.deepEqual(logs, start.includes("\n") ? [] : ["right"], start);
+		}
+	});
+
+	it("is only called, and only waited for, when that is all there is", async () => {
+		for (const code of [
+			'(() => { console.log("right"); return () => console.log("wrong"); })();',
+			'(async () => { console.log("right"); return () => console.log("wrong"); })();',
+			'(console.log("right"), { then() { console.log("wrong"); } });',
+			'(() => ({ then: console.log("right") ?? (() => console.log("wrong")) }))();',
+			'(() => console.log(typeof given === typeof result ? "right" : "wrong"))();',
+			'(function check() { console.log("right"); return check; })();',
+			'(function () { console.log("right"); return () => console.log("wrong"); }());',
+			'(() => console.log("right"))() ?? "done";',
+			'(() => (console.log("right"), { cleanup: () => console.log("wrong") }))().cleanup;',
+			'(() => console.log("wrong")) && console.log("right");',
+			'(() => console.log("wrong")).name || (() => console.log("wrong")); console.log("right");',
+			'(() => console.log("wrong"), console.log("right"));',
+			'(function () { console.log("wrong"); }, status); // no call\nconsole.log("right");',
+			'(function () { console.log("wrong"); }, tart, console.log("right"));',
+			'() => console.log("wrong"), console.log("right");',
+			'(() => console.log("wrong")), () => console.log("wrong"); console.log("right");',
+		]) {
+			const { error, logs } = await run(code);
+			assert.deepEqual([error, logs], [undefined, ["right"]], code);
+		}
+	});
+
+	it("still has its own lines, and its `finally` counts as cleanup", async () => {
+		assert.match((await run("async () => {\n\tconst r = {};\n\treturn r.x.y;\n}")).error!, /\(line 3\)$/);
+		const called: string[] = [];
+		const { error } = await shared.execute("async () => { try { await new Promise((r) => setTimeout(r, 60000)); } finally { await tart.get_logs(); } }", {
+			deadline: new Deadline(50),
+			invoke: async (name) => (called.push(name), { value: null }),
+		});
+		assert.match(error!, /timed out/);
+		assert.deepEqual(called, ["get_logs"]);
 	});
 });
 
@@ -147,6 +253,21 @@ describe("a script that goes wrong", () => {
 		for (const code of ["f([1]);", "await tart.status(); f([1]);", deep, `await tart.status(); ${deep}`]) {
 			const result = await run(`const f = (list) => list.map(() => f(list)); try { ${code} } finally { await tart.status(); console.log("tidied"); }`);
 			assert.deepEqual([result.error, result.logs], ["InternalError: stack overflow", ["tidied"]]);
+		}
+	});
+
+	it("is told the line of what the engine has against it, last, and never one it doesn't have", async () => {
+		for (const [code, expected] of [
+			["const a = 1;\nconst r = {};\nreturn r.x.y;", /^TypeError: cannot read property 'y' of undefined \(line 3\)$/],
+			["const a = 1;\nconst r = { a: 1;\nreturn r;", /^SyntaxError: .* \(line 2\)$/],
+			["const a = 1;\nif (a) {\nreturn a;", /^SyntaxError: .* \(line 3\)$/],
+			["const a: number = 1;\nreturn nope;", /^ReferenceError: .* \(line 2\)$/],
+			["await tart.status();\nawait null;\nJSON.parse('{');", /^SyntaxError: .* \(line 3\)$/],
+			["const a = 1;\nreturn await tart.screenshot({});", /^TypeError: tart has no screenshot.* \(line 2\)$/],
+			["const a = 1;\nthrow new Error('mine');", /^Error: mine$/],
+			["return nope;", /^ReferenceError: [^(]*$/],
+		] as const) {
+			assert.match((await run(code)).error ?? "", expected);
 		}
 	});
 
@@ -265,6 +386,58 @@ describe("the sandbox's thread", () => {
 		assert.equal((await run(5)).value, 5);
 		assert.equal(ended.mock.callCount(), 2);
 	});
+
+	it("starts with the first script, and is let go when no other comes for a while", async () => {
+		const executor = new QuickJsExecutor({}, 0);
+		const run = (n: number) => executor.execute(`return ${n};`, { deadline: new Deadline(20_000), invoke: async () => ({ value: null }) });
+		assert.equal(executor.ready, 0);
+		assert.equal((await run(1)).value, 1);
+		assert.equal(executor.ready, 1);
+		while (executor.ready > 0) await new Promise((resolve) => setTimeout(resolve, 1));
+		assert.equal((await run(2)).value, 2);
+	});
+
+	it("runs scripts after a rebuild for as long as its own code is the same, and never on other code", async () => {
+		const dist = dirname(dirname(fileURLToPath(import.meta.url)));
+		// Beside the real one, where it finds the same packages.
+		const copy = mkdtempSync(`${dist}-`);
+		const file = (name: string) => join(copy, "codemode", name);
+		try {
+			cpSync(dist, copy, { recursive: true });
+			const { QuickJsExecutor: Copied } = (await import(pathToFileURL(file("executor.js")).href)) as { QuickJsExecutor: typeof QuickJsExecutor };
+			const start = (executor: QuickJsExecutor) => executor.execute("return 1;", { deadline: new Deadline(20_000), invoke: async () => ({ value: null }) });
+			const early = new Copied({}, 0);
+
+			appendFileSync(file("service.js"), "// new");
+			cpSync(join(dist, "codemode"), join(copy, "codemode"), { recursive: true });
+			assert.equal((await start(early)).value, 1);
+
+			const during = start(new Copied());
+			// A file that only another one of the worker's loads.
+			appendFileSync(file("wire.js"), "// new");
+			const outdated = /^Tart was updated after this session started.*Nothing was run/;
+			assert.match((await during).error!, outdated, "written while the thread started");
+			assert.match((await start(new Copied())).error!, outdated);
+			writeFileSync(file("sandbox-worker.js"), 'import "./gone.js";');
+			assert.match((await start(new Copied())).error!, outdated);
+
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			assert.equal((await start(early)).value, 1, "its thread is from before");
+
+			let beside: string | undefined;
+			await early.execute("await tart.query();", {
+				deadline: new Deadline(20_000),
+				invoke: async () => {
+					beside = (await start(early)).error;
+					return { value: null };
+				},
+			});
+			assert.match(beside!, outdated);
+			assert.equal((await start(early)).value, 1, "the refused one took its thread's place");
+		} finally {
+			rmSync(copy, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+		}
+	});
 });
 
 describe("a reply the script never looked into", () => {
@@ -308,6 +481,20 @@ describe("withErrorHint", () => {
 		assert.equal(withErrorHint(unsent), unsent);
 	});
 
+	it("knows the words the plugin and the bridge use, and not the same ones in the code's own error", () => {
+		assert.match(withErrorHint("error: waitUntil still wasn't true after 10s; it last returned false. Code did not run."), /^hint: .*timeoutSeconds/);
+		assert.match(withErrorHint('action must be start, stop or status -- got "go"', { toolName: "playtest" }), /^hint: Call `await tart\.help\("playtest"\)`/);
+		assert.match(withErrorHint("the Studio connection was replaced before run_luau answered, so it may or may not have run. Check before repeating it"), /^hint: .*check its effect/);
+		assert.match(withErrorHint("run_luau did not respond within 30000ms"), /^hint: .*context: "server"/);
+		for (const [plain, toolName] of [
+			["the Studio connection errored: read ECONNRESET before run_luau was sent, so it didn't run", "run_luau"],
+			["error: payload must be a ModuleScript", "run_luau"],
+			["server:\nerror: payload must be a ModuleScript", "playtest"],
+		] as const) {
+			assert.equal(withErrorHint(plain, { toolName }), plain);
+		}
+	});
+
 	it("ignores the same text inside unrelated Studio logs", () => {
 		const noise = "error: nope\n18:42:34 [error] Requested module experienced an error while loading";
 		assert.equal(withErrorHint(noise), noise);
@@ -316,6 +503,20 @@ describe("withErrorHint", () => {
 	it("matches the sandbox's real undefined-variable error", async () => {
 		const result = await run("return workspace.Name;");
 		assert.match(withErrorHint(result.error ?? ""), /^hint: That is Luau/);
+	});
+
+	it("calls code Luau only when it isn't plainly JS that says `then` or holds Luau", async () => {
+		for (const code of [
+			"return tart.get_logs({}).then((r) => r.text;",
+			"// one list, then the other\nconst a = [1;",
+			"const r = await tart.run_luau({ code: `local x = 1 if x then return end` };",
+		]) {
+			const error = (await run(code)).error!;
+			assert.equal(withErrorHint(error, { code }), error);
+		}
+		for (const code of ["local n = tart.Count(tart.Find('Part'))\nreturn n", "if workspace.A then return 1 end"]) {
+			assert.match(withErrorHint((await run(code)).error!, { code }), /^hint: That looks like Luau/);
+		}
 	});
 
 	it("nudges common Code Mode mistakes from real QuickJS errors", async () => {
@@ -342,7 +543,7 @@ describe("withErrorHint", () => {
 		assert.match(nonObjArg.error ?? "", /takes a single options object, not a string/);
 
 		assert.match(
-			withErrorHint("missing required field: code", { toolName: "run_luau" }),
+			withErrorHint("code must be a non-empty string", { toolName: "run_luau" }),
 			/^hint: Call `await tart\.help\("run_luau"\)`/,
 		);
 	});

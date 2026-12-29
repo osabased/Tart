@@ -84,8 +84,8 @@ const CORE: { name: string; note: string; omit?: string[] }[] = [
 		omit: ["format"],
 		note: 'data:{ok,value,logs}. One undo step. Luau globals: Find(class?) (always instead of game:GetDescendants(), which is mostly Studio\'s own) Tree(model|gui) (all of it as text: class, place, size, what\'s set) Rows(list,{\'Name\',\'path\'}) input.Click(gui|\'its words\') input.Hold(\'W\',seconds?) input.WalkTo(part|Vector3) input.LookAt(part) input.Use(prompt) (real; more: help(\'input\')) Screen() (what the player sees as text: words, buttons, prompts, changes) Make(class,props,parent) Edit(script,{{old,new}}) (stays; returns changed lines) state lib Shot(label?) Film(seconds,count?) (images; Film doesn\'t wait)',
 	},
-	{ name: "query", note: "reads without Luau. data:{total,rows|counts}" },
-	{ name: "search_scripts", omit: ["pattern", "root", "contextLines", "maxResults", "drift"], note: "read scripts: whole if few or named, else matching lines and sizes" },
+	{ name: "query", omit: ["name", "tag"], note: "reads without Luau. data:{total,rows|counts}" },
+	{ name: "search_scripts", omit: ["pattern", "root", "listOnly", "contextLines", "maxResults", "drift"], note: "read whole if few or named (Shop:9-40: lines), else hits and sizes" },
 	{ name: "playtest", omit: ["variables", "lag", "device", "format", "ready", "timeoutSeconds"], note: "run: start, server, then client, then check (server) Luau, logs, stop. scripts: for that test only. data:{server:{value,logs},client,check}" },
 	{ name: "capture_view", omit: ["devices"], note: "client default: player view" },
 ];

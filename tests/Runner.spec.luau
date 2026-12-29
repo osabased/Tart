@@ -90,4 +90,18 @@ Spec["a waitUntil that never comes true is told what it gave last"] = function()
 	assert(string.find(waitFor(function() return false, "doors shut" end), 'it last returned false, "doors shut".', 1, true))
 end
 
+Spec["a chunk that returned more than the one value it gives back says so, unless nothing is lost"] = function()
+	local function note(...: any): string?
+		local given = table.pack(...)
+		local ok, value, note = load().Run(function() return table.unpack(given, 1, given.n) end, { deadline = Deadline.In(1) })
+		assert(ok and value == given[1])
+		return note
+	end
+	assert(note(false, "boom") == "first of 2 values; return a table for all", note(false, "boom"))
+	assert(note(nil, "no such item", 3) == "first of 3 values; return a table for all")
+	assert(note(2, 5) ~= nil and note(true, 5) ~= nil)
+	assert(note() == nil and note(5) == nil and note(5, nil) == nil)
+	assert(note((string.gsub("a b", " ", ""))) == nil and note(string.gsub("a b", " ", "")) == nil, "a gsub's count is nobody's answer")
+end
+
 return Spec

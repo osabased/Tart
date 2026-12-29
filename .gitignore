@@ -16,6 +16,7 @@ sourcemap.json
 # TypeScript MCP server
 server/node_modules/
 server/dist/
+server/dist-*/
 
 # luau-lsp type definitions, downloaded not authored
 globalTypes.d.luau

@@ -6,6 +6,8 @@ const properties = {
 	roots: strings,
 	scope: { type: "string", enum: ["descendants", "children", "self"] },
 	class: { type: ["string", "array"], items: { type: "string" } },
+	name: { type: "string", description: "Its exact Name." },
+	tag: { type: "string", description: "One it has." },
 	exclude: strings,
 	fields: strings,
 	count: { type: "boolean" },
@@ -27,7 +29,7 @@ export function queryTool(name: string): Tool {
 	return {
 		name,
 		description:
-			"Reads instances without Luau. Dotted root or roots, scope defaults to descendants. Filter by class (IsA) or a list of them; exclude takes paths. Return each one's path and fields (properties, lines) for up to 60 matches plus total, or count:true for class totals.",
+			"Reads instances without Luau. Dotted root or roots, scope defaults to descendants. Filter by class (IsA) or a list; exclude takes paths. Gives path and fields (properties, lines, attributes, tags) of up to 60 matches plus total, or count:true for class totals.",
 		inputSchema: { type: "object", properties: { ...properties, ...ROUTING }, additionalProperties: false },
 		annotations: { readOnlyHint: true },
 		_meta: { "anthropic/alwaysLoad": true },
@@ -75,17 +77,25 @@ export function queryCode(args: Record<string, unknown>): string {
 	if (scope !== "descendants" && scope !== "children" && scope !== "self") throw new Error("Invalid scope.");
 	const roots = args.roots === undefined ? [args.root === undefined ? "game" : args.root] : args.roots;
 	// game:GetDescendants() is mostly Studio's own CoreGui, where tart.Find(game) is the place's services.
-	const source = scope === "self" ? "{root}" : scope === "children" ? "root:GetChildren()" : "tart.Find(root)";
-	const filter = args.class === undefined ? "" : `if not (${classTest(args.class)}) then continue end`;
-	const excluded = args.exclude === undefined ? "{}" : list(args.exclude);
+	const source = scope === "self" ? "{root}" : scope === "children" ? "root:GetChildren()"
+		: "if root == game then tart.Find(root) else root:GetDescendants()";
+	const tests = [
+		args.name === undefined ? "" : `instance.Name == ${literal(args.name)}`,
+		args.class === undefined ? "" : `(${classTest(args.class)})`,
+		args.tag === undefined ? "" : `instance:HasTag(${literal(args.tag)})`,
+	].filter(Boolean);
+	const filter = tests.length ? `if not (${tests.join(" and ")}) then continue end` : "";
+	const named = list(roots);
+	// Only roots that overlap can give an instance twice.
+	const overlaps = (roots as unknown[]).length > 1;
 	const fields = args.count ? "" : list(args.fields === undefined ? ["ClassName"] : args.fields, "path");
 	return `
 local function resolve(path: string): Instance
 	return tart.Resolve(path) or error("Missing path: " .. path)
 end
-
+${args.exclude === undefined ? "" : `
 local excluded: { Instance } = {}
-for _, path: string in ${excluded} do
+for _, path: string in ${list(args.exclude)} do
 	table.insert(excluded, resolve(path))
 end
 local function isExcluded(instance: Instance): boolean
@@ -94,17 +104,17 @@ local function isExcluded(instance: Instance): boolean
 	end
 	return false
 end
-
-local seen: { [Instance]: boolean } = {}
+`}
+${overlaps ? "local seen: { [Instance]: boolean } = {}" : ""}
 local selected: { Instance } = {}
 local counts: { [string]: number } = {}
 local total: number = 0
-for _, path: string in ${list(roots)} do
+for _, path: string in ${named} do
 	local root: Instance = resolve(path)
 	for _, instance: Instance in ${source} do
 		${filter}
-		if seen[instance] or isExcluded(instance) then continue end
-		seen[instance] = true
+		${args.exclude === undefined ? "" : "if isExcluded(instance) then continue end"}
+		${overlaps ? "if seen[instance] then continue end\n\t\tseen[instance] = true" : ""}
 		total += 1
 		${args.count ? `local className: string = instance.ClassName
 		counts[className] = (counts[className] or 0) + 1` : "if total <= 60 then table.insert(selected, instance) end"}

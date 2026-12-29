@@ -160,12 +160,14 @@ local function run(arguments: Arguments): Result
 				value = outcome.data,
 				logs = cappedLines,
 				truncated = if logsTruncated then true else nil,
+				note = outcome.note,
 			},
 		}
 		return structuredOnly
 	end
 
 	local parts = { if ok then `returned: {rendered}` else `error: {rendered}` }
+	if ok and outcome.note then parts[1] ..= `\nnote: {outcome.note}` end
 	if #cappedLines > 0 then
 		-- Studio logs everything to one place, so a noisy game script can land in here too.
 		table.insert(parts, `output during the run:\n{table.concat(cappedLines, "\n")}`)

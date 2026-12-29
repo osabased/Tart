@@ -19,7 +19,9 @@ export function picturesOf({ asked, written }: Taken): Map<number, Buffer> {
 	const names = new Map<number, string[]>();
 	for (const name of readdirSync(folder)) {
 		const process = Number(PICTURE.exec(name)?.[1]);
-		if (process) names.set(process, [...(names.get(process) ?? []), name]);
+		if (!process) continue;
+		if (names.has(process)) names.get(process)!.push(name);
+		else names.set(process, [name]);
 	}
 	const found = new Map<number, Buffer>();
 	for (const [process, all] of names) {
