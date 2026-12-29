@@ -74,9 +74,7 @@ export function queryCode(args: Record<string, unknown>): string {
 	const scope = args.scope === undefined ? "descendants" : args.scope;
 	if (scope !== "descendants" && scope !== "children" && scope !== "self") throw new Error("Invalid scope.");
 	const roots = args.roots === undefined ? [args.root === undefined ? "game" : args.root] : args.roots;
-	// game:GetDescendants() is mostly Studio's own CoreGui, where tart.Find(game) is the place's services.
-	const source = scope === "self" ? "{root}" : scope === "children" ? "root:GetChildren()"
-		: "if root == game then tart.Find(root) else root:GetDescendants()";
+	const source = scope === "self" ? "{root}" : scope === "children" ? "root:GetChildren()" : "tart.Find(root)";
 	const filter = args.class === undefined ? "" : `if not (${classTest(args.class)}) then continue end`;
 	const named = list(roots);
 	// Only roots that overlap can give an instance twice.

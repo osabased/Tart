@@ -174,6 +174,7 @@ function Query.Find(roots: (Instance | { Instance } | string)?, filter: Filter?)
 	end
 	local matches: { Instance } = {}
 	local isPlace: boolean = roots == nil or roots == game
+	if filter == nil and not isPlace and typeof(roots) == "Instance" then return roots:GetDescendants() end
 	local within: any = if isPlace then Query.Services() elseif typeof(roots) == "Instance" then { roots } else roots
 	for _, root: Instance in within do
 		if isPlace and matchesFilter(root, filter) then table.insert(matches, root) end

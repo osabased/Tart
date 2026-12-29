@@ -193,8 +193,6 @@ export class SessionRegistry extends EventEmitter {
 			session,
 		}));
 
-		if (!config.listOfflineTools) return live.sort(byPlace);
-
 		const connectedPlaces = new Set(live.map((entry) => entry.placeId));
 		const offline: Contributor[] = [];
 		for (const [placeId, entry] of this.manifest.all()) {

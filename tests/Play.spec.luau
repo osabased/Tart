@@ -216,11 +216,13 @@ Spec["it turns the view though another window took the mouse, and the camera can
 	end
 end)
 
+local function turning(): any return roblox.Vector2.new(1, 0) end
+
 Spec["a turn cut short by the end of its call gives the lock back too"] = function()
 	local me = newPlayer({ isFirstPerson = true, fps = 11 })
 	me.loseLock()
 	local ok = Runner.Run(function()
-		me.input.Turn(function(): any return roblox.Vector2.new(1, 0) end)
+		me.input.Turn(turning)
 	end, { deadline = Deadline.In(0.5) })
 	assert(not ok and me.sent[1] == "turn", "it never turned")
 	assert(next(me.bound) == nil and me.mouse.MouseBehavior == Enum.MouseBehavior.LockCenter, "it kept the mouse")
@@ -229,12 +231,10 @@ end
 Spec["a turn that is cancelled halfway leaves the mouse to the next"] = code(function()
 	local me = newPlayer({ isFirstPerson = true })
 	me.loseLock()
-	local turning = task.spawn(function()
-		me.input.Turn(function(): any return roblox.Vector2.new(1, 0) end)
-	end)
+	local first = task.spawn(me.input.Turn, turning)
 	task.wait(0.2)
 	assert(next(me.bound) ~= nil and #me.sent > 0)
-	task.cancel(turning)
+	task.cancel(first)
 	task.wait(0.1)
 	assert(next(me.bound) == nil and me.mouse.MouseBehavior == Enum.MouseBehavior.LockCenter, "it kept the mouse")
 	me.input.Turn(5, 0)
@@ -242,18 +242,14 @@ end)
 
 Spec["what a cancelled gesture held is let go before the next one"] = code(function()
 	local me = newPlayer()
-	local turning = task.spawn(function()
-		me.input.Turn(function(): any return roblox.Vector2.new(1, 0) end)
-	end)
+	local first = task.spawn(me.input.Turn, turning)
 	task.wait(0.2)
-	task.cancel(turning)
+	task.cancel(first)
 	me.sent = {}
 	me.input.Click(100, 100, "right")
 	assert(table.concat(me.sent, "|") == "MouseButton2 up|MouseButton2 down|MouseButton2 up", table.concat(me.sent, "|"))
 	assert(me.mouse.MouseBehavior == Enum.MouseBehavior.Default)
 end)
-
-local function turning(): any return roblox.Vector2.new(1, 0) end
 
 Spec["a gesture cancelled while it lets go of what another held doesn't keep the mouse"] = code(function()
 	local me = newPlayer()
@@ -350,7 +346,6 @@ local function leaveTurn(isKeyHeld: boolean)
 	local me = newPlayer({ isFirstPerson = true, fps = 30 })
 	me.loseLock()
 	local left: string? = nil
-	local function turning(): any return roblox.Vector2.new(1, 0) end
 	code(function()
 		if isKeyHeld then me.input.Hold("W") end
 		task.spawn(function()

@@ -47,8 +47,7 @@ local function begin(): Watch
 	-- Taken off again: Roblox's own interface and the windows of plugins aren't the game's, and go on building after it.
 	count(CoreGui, -1)
 	count(PluginGuiService, -1)
-	local frames: RBXScriptConnection
-	frames = RunService.Heartbeat:Connect(function()
+	table.insert(connections, RunService.Heartbeat:Connect(function()
 		now = os.clock()
 		local took = now - lastFrame
 		lastFrame = now
@@ -69,10 +68,9 @@ local function begin(): Watch
 			for _, connection in connections do
 				connection:Disconnect()
 			end
-			frames:Disconnect()
 			if watch == made then watch = nil end
 		end
-	end)
+	end))
 	return made
 end
 

@@ -414,7 +414,10 @@ local function orchestrate(arguments: any): Result
 	local result = measureInTest(arguments, function() hasStarted = true end)
 	if arguments.stop and hasStarted and Session.IsRunning() then
 		local problem = Session.Stop()
-		if problem then return Reply.Text(`{table.concat(Reply.Texts(result), "\n\n")}\n\n-- the playtest didn't end: {problem}`, true) end
+		if problem then
+			result.content[1].text ..= `\n\n-- the playtest didn't end: {problem}`
+			result.isError = true
+		end
 	end
 	return result
 end

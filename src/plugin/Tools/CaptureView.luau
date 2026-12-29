@@ -143,8 +143,8 @@ local function computeBounds(target: Instance): (Vector3, Vector3, string?)
 			largest = math.max(largest, d.Size.X, d.Size.Y, d.Size.Z)
 			local p = d.Position
 			local half = d.Size * 0.5
-			minV = Vector3.new(math.min(minV.X, p.X - half.X), math.min(minV.Y, p.Y - half.Y), math.min(minV.Z, p.Z - half.Z))
-			maxV = Vector3.new(math.max(maxV.X, p.X + half.X), math.max(maxV.Y, p.Y + half.Y), math.max(maxV.Z, p.Z + half.Z))
+			minV = minV:Min(p - half)
+			maxV = maxV:Max(p + half)
 		end
 	end
 	local isOnTerrain = isWorkspace and hasTerrain()

@@ -83,20 +83,20 @@ local function clipLine(line: string, matchStart: number): string
 end
 
 -- Hands `take` the text of each, and returns how many have none to read.
-local function readEach(scripts: { Instance }, sourceOf: (script: any) -> any, take: (script: Instance, source: string) -> ()): number
+local function readEach(scripts: { Instance }, take: (script: Instance, source: string) -> ()): number
 	local unreadable: number = 0
 	for _, instance in scripts do
 		Scope.Breathe()
 		-- Reading Source needs the same script injection permission writing it does.
-		local readable, source = pcall(sourceOf, instance)
-		if readable and type(source) == "string" then take(instance, source) else unreadable += 1 end
+		local readable, source = pcall(Query.ReadSource, instance :: any)
+		if readable then take(instance, source) else unreadable += 1 end
 	end
 	return unreadable
 end
 
 local function checkDrift(root: Instance): Result
 	local scripts = {}
-	local unreadable: number = readEach(Query.Scripts(root), Query.ReadSource, function(instance, source)
+	local unreadable: number = readEach(Query.Scripts(root), function(instance, source)
 		table.insert(scripts, {
 			path = Path.Names(instance),
 			className = instance.ClassName,
@@ -200,14 +200,14 @@ local function readPattern(pattern: string): (boolean, boolean)
 	return isWild, takesNewline
 end
 
-type Way = { find: Finder, note: string?, isByLine: boolean?, takesNewline: boolean? }
+type Way = { find: Finder, note: string?, isPattern: boolean, isByLine: boolean?, takesNewline: boolean? }
 
 -- The ways to take a query, from the most exact. The first that finds something is the one meant.
 local function readings(query: string): { Way }
 	local ways: { Way } = {}
 	local hasNewline: boolean = string.find(query, "\n", 1, true) ~= nil
 	local function add(find: Finder, patterns: { string }, note: string?)
-		local way: Way = { find = find, note = note }
+		local way: Way = { find = find, note = note, isPattern = #patterns > 0 }
 		for _, pattern in patterns do
 			local isWild, takesNewline = readPattern(pattern)
 			-- To .* and its like a newline is a character like any other, so they'd match across the whole script, and for seconds.
@@ -341,17 +341,20 @@ local function showSizes(reads: { Read }, out: { string })
 	if #reads > MAX_LISTED then table.insert(out, `-- and {#reads - MAX_LISTED} more; name a root`) end
 end
 
--- Every script whole but the huge ones, or when that is too much, only how large each is.
-local function showPlace(reads: { Read }, out: { string })
+-- Shows those of up to `most` characters whole if all of them fit in `room`, and returns the ones it didn't show.
+local function showSmall(reads: { Read }, most: number, room: number, out: { string }): { Read }
 	local small: { Read }, large: { Read } = {}, {}
 	for _, read in reads do
-		table.insert(if #read.source > PLACE_WHOLE_CHARS / 2 then large else small, read)
+		table.insert(if #read.source > most then large else small, read)
 	end
-	if totalOf(small) <= PLACE_WHOLE_CHARS then
-		showWhole(small, out)
-	else
-		large = reads
-	end
+	if totalOf(small) > room then return reads end
+	showWhole(small, out)
+	return large
+end
+
+-- Every script whole but the huge ones, or when that is too much, only how large each is.
+local function showPlace(reads: { Read }, out: { string })
+	local large = showSmall(reads, PLACE_WHOLE_CHARS / 2, PLACE_WHOLE_CHARS, out)
 	showSizes(large, out)
 	if #large > 0 then table.insert(out, "-- only sizes: pass query for lines, or scripts for whole ones") end
 end
@@ -389,7 +392,7 @@ function Tool.Run(arguments: Arguments): Result
 	end
 	local reads: { Read } = {}
 	-- As the editor has it, which is what tart.Edit looks for text in.
-	local unreadable: number = readEach(scripts, Query.ReadSource, function(instance, source)
+	local unreadable: number = readEach(scripts, function(instance, source)
 		table.insert(reads, { instance = instance, path = instance:GetFullName(), className = instance.ClassName, source = source })
 	end)
 	local out: { string } = {}
@@ -419,7 +422,7 @@ function Tool.Run(arguments: Arguments): Result
 		isCutShort = isCutShort or (way.isByLine and way.takesNewline) == true
 		for _, read in reads do
 			Scope.Breathe()
-			local found = linesWith(way.find, read, isAnchored, way.isByLine == true)
+			local found = linesWith(way.find, read, isAnchored and way.isPattern, way.isByLine == true)
 			if not next(found) then continue end
 			table.insert(matching, read)
 			linesOf[read] = found
@@ -444,14 +447,7 @@ function Tool.Run(arguments: Arguments): Result
 
 	if not arguments.contextLines and not arguments.maxResults then
 		-- One large script that matches too is no reason to cut the small ones.
-		local small: { Read }, large: { Read } = {}, {}
-		for _, read in matching do
-			table.insert(if #read.source > FOUND_WHOLE_CHARS then large else small, read)
-		end
-		if totalOf(small) <= FOUND_WHOLE_CHARS then
-			showWhole(small, out)
-			matching = large
-		end
+		matching = showSmall(matching, FOUND_WHOLE_CHARS, FOUND_WHOLE_CHARS, out)
 		if #matching == 0 then return answer() end
 	end
 	local context: number = math.clamp(arguments.contextLines or 0, 0, MAX_CONTEXT)

@@ -344,9 +344,10 @@ local function read(session: any, buf: buffer, settings: AnalyzeOptions): (Repor
 		threadId: number,
 		level: number,
 		timerId: number,
-		ms: number,
+		ticks: number,
 		closed: boolean
 	)
+		local ms = ticks * tickToMs
 		local acc = childAcc[threadId]
 		if not acc then
 			acc = {}
@@ -379,9 +380,7 @@ local function read(session: any, buf: buffer, settings: AnalyzeOptions): (Repor
 	end
 
 	CaptureLog.Walk(session, buf, frameDescs, frameMin, frameMax, {
-		Scope = function(frameId, threadId, level, timerId, ticks, isClosed)
-			account(frameId, threadId, level, timerId, ticks * tickToMs, isClosed)
-		end,
+		Scope = account,
 		ThreadEnd = function(threadId)
 			-- Whatever is still open starts the next frame with no children counted against it.
 			childAcc[threadId] = nil
