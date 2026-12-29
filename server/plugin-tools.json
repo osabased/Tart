@@ -291,6 +291,10 @@
           "description": "Only lines matching this Luau string pattern (not a regex).",
           "type": "string"
         },
+        "onlyNew": {
+          "description": "Only lines logged since your last get_logs of that context, whatever it showed.",
+          "type": "boolean"
+        },
         "player": {
           "description": "Which test client, 1-based. Only meaningful with context client.",
           "maximum": 8,
@@ -1076,6 +1080,10 @@
           "description": "Skip searching and instead report every script whose source no longer matches the file Rojo syncs it from. Answers \"is Studio showing me the same code as the repo\" in one call.",
           "type": "boolean"
         },
+        "listOnly": {
+          "description": "Only the path, class and size of each script, or of each that has the query.",
+          "type": "boolean"
+        },
         "maxResults": {
           "description": "Stop after this many matching lines. Defaults to 40.",
           "maximum": 200,
@@ -1087,7 +1095,7 @@
           "type": "string"
         },
         "query": {
-          "description": "A word, a Luau string pattern, or either|or. Tried as plain text, and then in any case, when it finds nothing as a pattern.",
+          "description": "A word, a Luau string pattern, or either|or. Tried as plain text, and then in any case, when it finds nothing as a pattern. .* .+ .- stay within one line, unless the query holds a newline.",
           "type": "string"
         },
         "root": {
@@ -1095,7 +1103,7 @@
           "type": "string"
         },
         "scripts": {
-          "description": "Names or paths of scripts to read whole, or with query to look in.",
+          "description": "Names or paths of scripts to read whole, or with query to look in. Name:120-180, Name:120 or Name:120- takes only those lines, numbered.",
           "items": {
             "type": "string"
           },

@@ -14,7 +14,7 @@ const { loadOrCreateToken } = await import("../dist/auth.js");
 const { peerFrame, say } = await import("../dist/bridge/peer-frames.js");
 const { openRegistry, openSession } = await import("../dist/bridge/stand-ins.testing.js");
 const { classicTools, localService } = await import("../dist/mcp.js");
-const { PLAYTEST, connectPlugin, serveHere, until } = await import("./harness.mjs");
+const { PLAYTEST, agentOf, connectPlugin, serveHere, textOf, until } = await import("./harness.mjs");
 const { PROTOCOL_VERSION } = await import("../dist/protocol.js");
 
 function editSession(id) {
@@ -96,6 +96,24 @@ test("a session that connects late hears what it missed, in the order the writes
 		["ctx/set", { key: "b", value: 2, seq: second }],
 	]);
 	assert.ok(cleared < first && first < second);
+});
+
+test("get_logs with onlyNew is told how far this chat has read each log, and no reply shows it", { timeout: 5000 }, async t => {
+	const { service, box, execute } = await serveHere(t);
+	const answer = (readTo) => () => ({ content: [{ type: "text", text: "a line" }], readTo });
+	let cursor = 5;
+	const edit = await connectPlugin(box, { onCall: () => answer({ edit: cursor })() });
+	const server = await edit.playtest({ role: "server", onCall: answer({ server: 9 }) });
+	const read = async (agent, args) => assert.doesNotMatch(textOf(await agent({ code: `return JSON.stringify(await tart.get_logs(${JSON.stringify(args)}))` })), /readTo/);
+	await read(execute, {});
+	await read(execute, { context: "server", match: "x" });
+	await read(execute, { context: "server", onlyNew: true });
+	await read((await agentOf(service)).execute, { onlyNew: true });
+	assert.deepEqual([...edit.calls, ...server.calls].map((call) => call.arguments._readTo), [undefined, {}, undefined, { edit: 5, server: 9 }]);
+	cursor = 4;
+	await read(execute, {});
+	await read(execute, { onlyNew: true });
+	assert.deepEqual(edit.calls.at(-1).arguments._readTo, { edit: 5, server: 9 }, "an answer that comes late takes nothing back");
 });
 
 test("a window that is back before its old connection has gone keeps its playtest", async t => {

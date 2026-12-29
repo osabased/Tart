@@ -27,3 +27,4 @@ port.on("message", async (message: ToSandbox) => {
 	current = undefined;
 	next = ready();
 });
+send({ loaded: true });

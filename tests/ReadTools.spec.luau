@@ -67,12 +67,14 @@ local function loadTool(name: string, place: any, modules: { [string]: any }?): 
 end
 
 local Fold = loadPlugin("Log/Fold", { modules = { Buffer = {} } })
+local Fnv = loadPlugin("Lib/Fnv")
 
 local function readLogs(entries: { any }, arguments: any?): string
 	local tool = loadPlugin("Tools/GetLogs", {
 		modules = {
 			Fold = Fold,
 			Buffer = {
+				id = "log",
 				Since = function(): ({ any }, number)
 					return entries, 0
 				end,
@@ -93,19 +95,62 @@ Spec["get_logs shows a time once per second and a level only when it isn't a pri
 	assert(string.match(text, "^%d%d:%d%d:%d%d loading\n%[warn%] slow\n%d%d:%d%d:%d%d ready$"), text)
 end
 
+-- The tool on a log that Studio fills, and what logs one more line.
+local function openLog(history: { any }): (any, (text: string, messageType: number?) -> ())
+	local heard: any
+	local Buffer = loadPlugin("Log/Buffer", { globals = {
+		Enum = { MessageType = { MessageOutput = 1, MessageInfo = 2, MessageWarning = 3, MessageError = 4 } },
+		os = { time = function(): number return NOON end },
+		game = { GetService = function(): any
+			return { GetLogHistory = function(): any return history end, MessageOut = { Connect = function(_: any, listener: any) heard = listener end } }
+		end },
+	} })
+	Buffer.Start()
+	return loadPlugin("Tools/GetLogs", { modules = { Buffer = Buffer, Fold = Fold } }), function(text: string, messageType: number?)
+		heard(text, messageType or 1)
+	end
+end
+
+Spec["get_logs with onlyNew shows what came after the read before, and all of a log that began anew"] = function()
+	local tool, log = openLog({})
+	log("old")
+	log("boom", 4)
+	for _, line in { "Stack Begin", "Script 'Shop', Line 3", "Stack End" } do
+		log(line, 2)
+	end
+	local first: any = tool.Run({ onlyNew = true })
+	assert(string.find(textOf(first), "old\n[error] boom\n  at Shop:3", 1, true), textOf(first))
+	for index = 1, 3 do
+		log(`new {index}`)
+	end
+	local second: any = tool.Run({ onlyNew = true, count = 2, _readTo = first.readTo })
+	assert(string.find(textOf(second), "^%-%- the last 2 of 3 new lines\n%d%d:%d%d:%d%d new 2\nnew 3$"), textOf(second))
+	expect(textOf(tool.Run({ onlyNew = true, _readTo = second.readTo })), "no log lines matched since your last get_logs")
+	assert(string.find(textOf(tool.Run({ _readTo = second.readTo })), "old", 1, true), "a plain read left something out")
+
+	-- The read before ended within the error's stack.
+	local id: string = next(first.readTo)
+	local text: string = textOf(tool.Run({ onlyNew = true, _readTo = { [id] = 3 } }))
+	assert(string.find(text, "^%d%d:%d%d:%d%d %[error%] boom\n  at Shop:3\nnew 1"), text)
+
+	local restarted, logThere = openLog({})
+	logThere("a new playtest")
+	assert(string.find(textOf(restarted.Run({ onlyNew = true, _readTo = second.readTo })), "a new playtest", 1, true), "it took another log's mark")
+
+	for index = 1, 600 do
+		log(`flood {index}`)
+	end
+	text = textOf(tool.Run({ onlyNew = true, count = 1, _readTo = second.readTo }))
+	assert(string.find(text, "^%-%- the last 1 of 500 new lines, 100 older no longer held\n"), text)
+	assert(tool.Run({ match = "%", onlyNew = true }).readTo == nil, "a call that failed counts as a read")
+end
+
 Spec["get_logs says how many older lines Studio logged that are gone"] = function()
 	local history: { any } = {}
 	for index = 1, 512 do
 		history[index] = { message = `line {index}`, messageType = 1, timestamp = NOON }
 	end
-	local Buffer = loadPlugin("Log/Buffer", { globals = {
-		Enum = { MessageType = { MessageOutput = 1, MessageInfo = 2, MessageWarning = 3, MessageError = 4 } },
-		game = { GetService = function(): any
-			return { GetLogHistory = function(): any return history end, MessageOut = { Connect = function() end } }
-		end },
-	} })
-	Buffer.Start()
-	local tool = loadPlugin("Tools/GetLogs", { modules = { Buffer = Buffer, Fold = Fold } })
+	local tool = openLog(history)
 	local text: string = textOf(tool.Run({ count = 1, raw = true }))
 	assert(string.find(text, "^%-%- the last 1 of 500 lines, 12 older no longer held\n.*line 512$"), text)
 	text = textOf(tool.Run({ match = "^line 12$" }))
@@ -152,19 +197,29 @@ Spec["get_tree lists the place's services, joins twins, and marks what depth cut
 	expect(text, "Shop (Script)\n  Rig (Model) +2\n  Part x3")
 end
 
-Spec["get_tree counts a folder of plain parts once, not part by part"] = function()
-	local counts: number = 0
-	local function fake(name: string, className: string, children: { any }): any
-		return {
-			Name = name,
-			ClassName = className,
-			GetChildren = function(): { any } return children end,
-			GetDescendants = function(): { any }
-				counts += 1
-				return children
-			end,
-		}
+local counts: number = 0
+local function fake(name: string, className: string, children: { any }): any
+	local function add(found: { any }): { any }
+		for _, child in children do
+			table.insert(found, child)
+			child.add(found)
+		end
+		return found
 	end
+	return {
+		Name = name,
+		ClassName = className,
+		add = add,
+		GetChildren = function(): { any } return children end,
+		GetDescendants = function(): { any }
+			counts += 1
+			return add({})
+		end,
+	}
+end
+
+Spec["get_tree counts a folder of plain parts once, not part by part"] = function()
+	counts = 0
 	local parts: { any } = {}
 	for index = 1, 500 do
 		parts[index] = fake(`Tile{index}`, "Part", {})
@@ -176,6 +231,25 @@ Spec["get_tree counts a folder of plain parts once, not part by part"] = functio
 		"Floor (Folder)\n  500 x Part: Tile1, Tile2, Tile3, Tile4, Tile5, +495 more names"
 	)
 	assert(counts == 1, `counted {counts} times`)
+end
+
+Spec["get_tree counts what is past maxNodes once for each root, not node by node"] = function()
+	counts = 0
+	local children: { any } = {}
+	for index = 1, 8 do
+		children[index] = fake(`Room{index}`, "Model", { fake("Door", "Part", {}), fake("Door", "Part", {}), fake("Lamp", "Part", {}) })
+	end
+	for index = 1, 12 do
+		table.insert(children, fake(`Spot{index}`, "Decal", { fake("Mark", "Folder", {}) }))
+	end
+	local world = fake("World", "Folder", children)
+	local place = { game = { FindFirstChild = function(): any return world end } }
+	expect(
+		textOf(loadTool("GetTree", place).Run({ roots = { "World", "World" }, maxNodes = 5 })),
+		"World (Folder)\n  Room1 (Model)\n    Door (Part) x2\n    Lamp (Part)\n  Room2 (Model)\n\n-- World not listed\n\n"
+			.. "-- 108 more instances past maxNodes 5; raise it or narrow the root"
+	)
+	assert(counts == 2, `counted {counts} times`)
 end
 
 Spec["search_scripts reads the place's own scripts and clips a minified line around the match"] = function()
@@ -208,6 +282,12 @@ Spec["search_scripts gives the few small scripts that match whole, and of more o
 		search({ query = "Cod", maxResults = 2 }),
 		"ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)\n1: return { 'Cod' }\nReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)\n1: local x = 1 -- Cod\n-- 2 of 1001 lines; narrow the query or the root"
 	)
+	local text: string = search({ query = "Cod" })
+	assert(string.find(text, "=== ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)\nreturn { 'Cod' }\nReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)\n1: local x = 1 -- Cod\n", 1, true), "a large script cut the small one")
+	for index = 1, 4 do
+		make("ModuleScript", `Long{index}`, place.game:FindFirstChild("Shared", true)).Source = string.rep("-- line\n", 100) .. "return 'Bass'"
+	end
+	assert(not string.find(search({ query = "Bass" }), "===", 1, true), "four scripts of 813 characters are more than a few small ones")
 end
 
 Spec["search_scripts reads what the editor holds, and of the scripts it names only those"] = function()
@@ -217,6 +297,42 @@ Spec["search_scripts reads what the editor holds, and of the scripts it names on
 	local text: string = textOf(loadTool("SearchScripts", place).Run({ scripts = { "Fish" } }))
 	expect(text, "=== ReplicatedStorage.Shared.Fish (ModuleScript, 14 characters)\nreturn 'typed'")
 	expect(table.concat(asked, " "), "Fish")
+end
+
+Spec["search_scripts reads the lines asked for of each script it names, numbered"] = function()
+	local place = makeShops()
+	local function search(scripts: { string }, more: any?): string
+		local arguments: any = more or {}
+		arguments.scripts = scripts
+		return textOf(loadTool("SearchScripts", place).Run(arguments))
+	end
+	local shop, fish = "=== ServerScriptService.Shop (Script, 67 characters)", "=== ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)"
+	expect(search({ "ServerScriptService.Shop:2-4" }), `{shop}, lines 2-4 of 5\n2: function Shop.sell(fish)\n3: \treturn 1\n4: end`)
+	expect(
+		search({ "Shop:1", "Fish:1", "Shop:4-" }),
+		`{shop}, lines 1-1 of 5\n1: local Shop = \{}\n{shop}, lines 4-5 of 5\n4: end\n5: return Shop\n{fish}, lines 1-1 of 1\n1: return \{ 'Cod' }`
+	)
+	expect(search({ "Shop:4-99", "Fish:7-9" }), `{shop}, lines 4-5 of 5\n4: end\n5: return Shop\n{fish}: it has only 1 line(s)`)
+	expect(search({ "Shop:3-", }, { query = "Shop", contextLines = 0 }), "ServerScriptService.Shop (Script, 67 characters)\n5: return Shop")
+	expect(search({ "Fish:0" }), `{fish}, lines 1-1 of 1\n1: return \{ 'Cod' }`)
+	expect(search({ "Shop:5-4" }), `{shop}, lines 4-5 of 5\n4: end\n5: return Shop`)
+	expect(search({ "Fish:1", "Fish" }), `{fish}\nreturn \{ 'Cod' }`)
+	make("Script", "Shop:2", place.shop).Source = "-- its own name"
+	expect(search({ "Shop:2" }), "=== ServerScriptService.Shop.Shop:2 (Script, 15 characters)\n-- its own name")
+	expect(search({ "Shop:9:1" }), "no script is called Shop:9:1, or is in something called that")
+end
+
+Spec["search_scripts with listOnly gives paths and sizes, of a small place too, and of what a query finds"] = function()
+	local place = makeShops()
+	local function list(arguments: any): string
+		arguments.listOnly = true
+		return textOf(loadTool("SearchScripts", place).Run(arguments))
+	end
+	local fish, library = "ReplicatedStorage.Shared.Fish (ModuleScript, 16 characters)", "ReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)"
+	expect(list({ root = "Shared" }), `ReplicatedStorage.Shared.Pricing (ModuleScript, 22 characters)\n{fish}\n{library}`)
+	expect(list({ query = "Cod" }), `{fish}\n{library}`)
+	expect(list({ query = "ReplicatedStorage.Shared.Fish" }), `no script under the place matched, but this is called that:\n{fish}`)
+	expect(list({ scripts = { "Fish" } }), fish)
 end
 
 Spec["search_scripts past its lines names only so many of the scripts that match"] = function()
@@ -257,6 +373,7 @@ Spec["search_scripts takes a query the way that finds something, and says which 
 		["ten = '10%'"] = "-- found as plain text\n=== ReplicatedStorage.Shared.Pricing",
 		["sell("] = "-- found as plain text\n=== ServerScriptService.Shop",
 		["shop.SELL"] = "-- found as plain text in any case\n=== ServerScriptService.Shop",
+		["nothing|shop.SELL"] = "-- found as plain text in any case\n=== ServerScriptService.Shop",
 		["Shop%.sell|'10%'"] = "-- found either side of |\n=== ServerScriptService.Shop",
 		["return 1\nend"] = "=== ServerScriptService.Shop",
 		["gems"] = "no script under the place matched",
@@ -264,6 +381,34 @@ Spec["search_scripts takes a query the way that finds something, and says which 
 		local text: string = textOf(loadTool("SearchScripts", place).Run({ query = query }))
 		assert(string.sub(text, 1, #expected) == expected, `{query}: {text}`)
 	end
+end
+
+Spec["search_scripts keeps .* and its like within one line, unless the query holds a newline"] = function()
+	local place = makePlace()
+	place.shop.Source = `local RemoteEvent = script.Parent\n{string.rep("print(1)\n", 300)}Other:FireServer()`
+	local function search(query: string): string return textOf(loadTool("SearchScripts", place).Run({ query = query, contextLines = 0 })) end
+	for _, query in { "RemoteEvent.*FireServer", "Nothing|RemoteEvent.-FireServer" } do
+		expect(search(query), "no script under the place matched")
+	end
+	local first = "1: local RemoteEvent = script.Parent"
+	for query, line in { ["Other.*Server"] = "302: Other:FireServer()", [".+Parent"] = first, ["Parent\nprint.*FireServer"] = first, ["Parent%s+print"] = first,
+		["script%.*Parent%s+print"] = first, ["Par[%w_.-]+%s+print"] = first, ["Par[]%].-ent]+%s+print"] = first, ["%f[s.-]script%.Parent%s+print"] = first } do
+		expect(string.match(search(query), "[^\n]*$") :: string, line)
+	end
+	local missed = "no script under the place matched\n-- .* .+ .- stayed within one line; put a newline in the query to match across lines"
+	for query, expected in { ["local.-Parent%s+print"] = missed, ["local.-Parent[^%w]print"] = missed, ["Nothing|local.-Parent%Wprint"] = missed, ["local.-Parent%f[%s]print"] = "no script under the place matched" } do
+		expect(search(query), expected)
+	end
+	expect(string.match(search("local.-Parent\n%s*print"), "[^\n]*$") :: string, first)
+end
+
+Spec["search_scripts takes a query that no script has for the name of one"] = function()
+	local place = makeShops()
+	local function search(query: string, scripts: { string }?): string return textOf(loadTool("SearchScripts", place).Run({ query = query, scripts = scripts })) end
+	expect(search("Library:2-3"), "no script under the place matched, but this is called that:\n=== ReplicatedStorage.Shared.Library (ModuleScript, 19000 characters), lines 2-3 of 1000\n2: local x = 1 -- Cod\n3: local x = 1 -- Cod")
+	expect(search("Fish", { "Fish" }), "no script under the place matched")
+	expect(search("ServerScriptService.Shop"), "no script under the place matched, but this is called that:\n=== ServerScriptService.Shop (Script, 67 characters)\nlocal Shop = {}\nfunction Shop.sell(fish)\n\treturn 1\nend\nreturn Shop")
+	expect(search("Library"), "no script under the place matched, but this is called that:\nReplicatedStorage.Shared.Library (ModuleScript, 19000 characters)")
 end
 
 Spec["count_lines counts a per-frame connection once, and lines as tart.Rows does"] = function()
@@ -321,6 +466,32 @@ Spec["every tool means the same thing by the whole place"] = function()
 		assert((string.find(reply, "Vendored", 1, true) == nil) == leavesOutTagged, `{name}:\n{reply}`)
 		assert(not leavesOutTagged or string.find(reply, "1 script(s) tagged excludeLOC left out", 1, true), reply)
 	end
+end
+
+Spec["drift is of what the editor has, and says how many scripts it left out"] = function()
+	local place = makePlace()
+	make("Script", "Own", place.shop.Parent).Source = "print(2)"
+	place.shop.Source = "print(1)"
+	typed[place.shop] = "print(3)"
+	local sent: { [string]: number } = {}
+	local answer: any = { drift = {}, projectPath = "game.project.json", skipped = 1 }
+	local tool = loadTool("SearchScripts", place, { Bridge = { Request = function(_: string, params: any): (boolean, any)
+		for _, script in params.scripts do
+			sent[script.path[#script.path]] = script.hash
+		end
+		return true, answer
+	end } })
+	local text: string = textOf(tool.Run({ drift = true }))
+	assert(sent.Shop == Fnv("print(3)") and sent.Own == Fnv("print(2)"), "hashed what is saved, not what is typed")
+	expect(text, "Studio and game.project.json agree on all 1 script(s). Not compared: 1 more, which no script file of the project makes.")
+	answer.drift = { { path = "ServerScriptService.Shop", problem = "differs", file = "Shop.luau" } }
+	text = textOf(tool.Run({ drift = true }))
+	assert(string.find(text, "^1 of 1 script%(s%) disagree with game%.project%.json:\n") and string.find(text, "Not compared: 1 more", 1, true), text)
+	answer = { drift = {}, projectPath = "game.project.json", skipped = 0, notes = { "p.project.json couldn't be read.", "It has syncRules." } }
+	expect(textOf(tool.Run({ drift = true })), "Studio and game.project.json agree on all 2 script(s).\np.project.json couldn't be read.\nIt has syncRules.")
+	-- As a server from before the count answers.
+	answer = { drift = {}, projectPath = "game.project.json" }
+	expect(textOf(tool.Run({ drift = true })), "Studio and game.project.json agree on all 2 script(s).")
 end
 
 Spec["get_tree names a service that holds something and isn't known to be the place's"] = function()
@@ -386,7 +557,7 @@ Spec["get_logs keeps the lines that match, and says what is wrong with a pattern
 	local text: string = readLogs(entries, { match = "coins %d" })
 	assert(string.match(text, "coins 5\ncoins 9$") and not string.find(text, "loading", 1, true), text)
 	assert(readLogs(entries, { match = "gems" }) == "no log lines matched")
-	local reply = loadPlugin("Tools/GetLogs", { modules = { Fold = Fold, Buffer = { Since = function(): ({ any }, number)
+	local reply = loadPlugin("Tools/GetLogs", { modules = { Fold = Fold, Buffer = { id = "log", Since = function(): ({ any }, number)
 		return entries, 0
 	end } } }).Run({ match = "%" })
 	assert(reply.isError and string.find(textOf(reply), "isn't a valid pattern", 1, true), textOf(reply))
@@ -400,7 +571,7 @@ Spec["a scan of a big place stops when its call is cancelled"] = function()
 	local bridge = { Request = function(): (boolean, any)
 		return true, {}
 	end }
-	for name, arguments in { SearchScripts = { pattern = "x" }, CountLines = {}, LintHotpaths = {}, ["SearchScripts "] = { drift = true } } :: any do
+	for name, arguments in { SearchScripts = { pattern = "x" }, CountLines = {}, LintHotpaths = {}, ["SearchScripts "] = { drift = true }, GetTree = {}, ["GetTree "] = { className = "Script" } } :: any do
 		local scope = Scope.Root(deadline, 0)
 		-- As if it had been working since the start.
 		scope.breathedAt = -math.huge

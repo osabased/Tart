@@ -83,4 +83,4 @@ ctx.hit = tart.Bench.Summarise(report)
 
 ## Output and errors
 
-`get_logs { context = "server" }` reads the live server's output. Without `context` you get the edit session's, which has none of the game's errors. The game's output ends with its playtest: `logs = true` on `playtest`'s `stop` or `run` returns both sides' first. Timelines fold each context's output into their notes.
+`get_logs { context = "server" }` reads the live server's output. Without `context` you get the edit session's, which has none of the game's errors. `onlyNew = true` leaves out what you read before. The game's output ends with its playtest: `logs = true` on `playtest`'s `stop` or `run` returns both sides' first. Timelines fold each context's output into their notes.

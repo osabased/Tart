@@ -25,7 +25,7 @@ local Steps = { CanRecord = History ~= nil }
 
 export type Step = {
 	-- Calls the chunk with the rest, and takes back what it did if it raises without ever having waited.
-	Run: (chunk: (...any) -> ...any, ...any) -> any,
+	Run: (chunk: (...any) -> ...any, ...any) -> ...any,
 	-- The step also ends with the run it is part of.
 	Finish: () -> (),
 	-- What became of the changes, once a failed step has ended. Nil when it made none.
@@ -458,16 +458,16 @@ function Steps.Begin(code: string): Step?
 		if undone then cut(open.name) end
 	end
 
-	function step.Run(chunk: (...any) -> ...any, ...: any): any
+	function step.Run(chunk: (...any) -> ...any, ...: any): ...any
 		-- Deferred work runs as soon as this thread waits, and not before.
 		task.defer(function()
 			open.waited = true
 		end)
-		local ok: boolean, produced: any = pcall(chunk, ...)
-		open.ok = ok
-		if ok then return produced end
+		local produced: any = table.pack(pcall(chunk, ...))
+		open.ok = produced[1]
+		if open.ok then return table.unpack(produced, 2, produced.n) end
 		rollBack()
-		error(produced, 0)
+		error(produced[2], 0)
 	end
 	return step
 end

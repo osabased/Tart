@@ -105,7 +105,7 @@ In a script, every tool is `await tart.<name>(args)`.
 | Read and change | |
 |---|---|
 | `run_luau` | Runs Luau in the editor, or on the server or a client of a playtest. |
-| `query` | Finds instances by class and returns the path of each with the fields you name, or only a count. |
+| `query` | Finds instances by class, name or tag and returns the path of each with the fields you name, or only a count. |
 | `get_tree` | Shows what is under an instance, with similar siblings on one line. |
 | `search_scripts` | Lists, searches and reads the place's scripts. `drift: true` compares Studio with the files on disk. |
 | `tart.Edit` | In Luau, finds and replaces in a script: `tart.Edit("ServerScriptService.Shop", {{"price = 5", "price = 6"}})`. |
@@ -211,7 +211,7 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_PROJECT` | nearest `default.project.json` | The Rojo project that `apply_fix` and drift checks use. |
 | `TART_MODE` | `code` | `code` gives the agent only `execute`. `hybrid` adds `run_luau`, `query` and `playtest` as tools of their own. `classic` lists every tool. |
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
-| `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. |
+| `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. The contact sheets in `views` go after 30 days. |
 | `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. |
 | `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for `upload_image`, where Studio can't upload by itself. It needs to read and write assets. |
 | `ROBLOX_GROUP_ID` | none | Uploads images to this group instead of your account. |
