@@ -48,10 +48,9 @@ async function runBridgeDaemon(before?: number): Promise<void> {
 
 	log(`bridge daemon pid ${process.pid} ready on ws://${config.host}:${config.port}`);
 
-	const close = (then: () => void) => {
-		bridge.once("close", then);
-		bridge.close();
-		for (const client of bridge.clients) client.terminate();
+	const close = (then: () => void, spared?: WebSocket) => {
+		bridge.close(then);
+		for (const client of bridge.clients) if (client !== spared) client.terminate();
 	};
 	const endRestarts = restartOnNewBuild({
 		build,
@@ -64,11 +63,7 @@ async function runBridgeDaemon(before?: number): Promise<void> {
 	registry.once("stop", (asker: WebSocket) => {
 		log("asked to stop");
 		const next = endRestarts();
-		bridge.close(async () => {
-			await endProcess(next);
-			process.exit(0);
-		});
-		for (const client of bridge.clients) if (client !== asker) client.terminate();
+		close(() => void endProcess(next).finally(() => process.exit(0)), asker);
 		asker.close(TartCloseCode.Stopping);
 	});
 }

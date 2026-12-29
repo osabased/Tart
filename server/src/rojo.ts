@@ -91,7 +91,7 @@ export class RojoMap {
 	private read({ tree, globIgnorePaths, syncRules }: Record<string, unknown>, path: Names, file: string): void {
 		const base = dirname(file);
 		if (Array.isArray(syncRules) && syncRules.length > 0) this.notes.add(`The syncRules of ${file} aren't taken into account, so files they are about may be listed wrongly.`);
-		if (Array.isArray(globIgnorePaths)) this.ignored.push(...globIgnorePaths.map((glob) => ({ base: base + sep, glob: new RegExp(`^${globSource(sep === "\\" ? String(glob).replaceAll("\\", "/") : String(glob))}$`) })));
+		if (Array.isArray(globIgnorePaths)) this.ignored.push(...globIgnorePaths.map((glob) => ({ base: base + sep, glob: new RegExp(`^${globSource(String(glob).replaceAll(sep, "/"))}$`) })));
 		this.collect(tree, path, base);
 	}
 

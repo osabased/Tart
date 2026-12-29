@@ -63,7 +63,7 @@ function waysToRun(code: string): Wrapped[] {
 	const asScript = { source: `(async function (__nothing__, __cleanup__) {\n${code}\n;return __nothing__;\n})` };
 	const start = STARTS_AS_FUNCTION.exec(code);
 	if (!start) return [asScript];
-	const whole = ENDS.map((end) => code.replace(end, ""));
+	const whole = [...new Set(ENDS.map((end) => code.replace(end, "")))];
 	return [
 		...whole.map((one) => ({ source: wrapFunction(one, CALLED), proof: proofOfOne(one) })).filter(({ proof }) => proof !== undefined),
 		...(start[1] ? whole.map((one) => ({ source: wrapFunction(one, AWAITED) })) : []),
@@ -409,18 +409,17 @@ export class Sandbox {
 	private compile(code: string): QuickJSHandle | string {
 		const ways = waysToRun(code);
 		let problem = "";
-		for (const { source, proof } of ways) {
-			if (proof !== undefined && this.faultOf(proof) !== undefined) continue;
-			const main = this.parse(source);
-			if (typeof main !== "string") return this.withMarks(source, main);
-			problem = main;
-		}
 		// Raw JS first; Node's type stripper only runs when QuickJS rejects the syntax.
-		for (const { source, proof } of ways) {
-			if (proof !== undefined && this.faultOf(stripTsFallback(proof) ?? proof) !== undefined) continue;
-			const stripped = stripTsFallback(source);
-			const main = stripped === undefined ? "" : this.parse(stripped);
-			if (typeof main !== "string") return this.withMarks(stripped!, main);
+		for (const strip of [(raw: string) => raw, stripTsFallback]) {
+			for (const { source, proof } of ways) {
+				if (proof !== undefined && this.faultOf(strip(proof) ?? proof) !== undefined) continue;
+				const js = strip(source);
+				if (js === undefined) continue;
+				const main = this.parse(js);
+				if (typeof main !== "string") return this.withMarks(js, main);
+				// An error in the stripped script would be about text the agent didn't write.
+				if (js === source) problem = main;
+			}
 		}
 		return problem;
 	}

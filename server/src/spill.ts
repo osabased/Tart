@@ -11,7 +11,6 @@ const DEFAULT_MAX_SPILLS = 20;
 const MAX_HELD_CHARS = 32_000_000;
 /** What a page says about itself, so one that is returned isn't clipped again. */
 const PAGE_NOTE_CHARS = 200;
-const DEFAULT_SLICE_LIMIT = DEFAULT_MAX_RETURN_CHARS - PAGE_NOTE_CHARS;
 const LONG_LINE = 400;
 const MATCH_MARGIN = 120;
 const GREP_MS = 1_000;
@@ -134,7 +133,7 @@ export class SpillStore {
 		if (typeof entry.whole !== "string") entry.whole = entry.whole();
 		const full = entry.whole;
 
-		const limit = Math.max(1, Math.min(finite(options.limit) ?? DEFAULT_SLICE_LIMIT, MAX_ALLOWED_RETURN_CHARS));
+		const limit = Math.max(1, Math.min(finite(options.limit) ?? pageOf(DEFAULT_MAX_RETURN_CHARS), MAX_ALLOWED_RETURN_CHARS));
 		if (options.grep) {
 			const pattern = options.grep;
 			let found: string[];
@@ -149,7 +148,7 @@ export class SpillStore {
 			return { ok: true, text: left === undefined ? text : `${text}\n…[${left} matching. Use a narrower grep]` };
 		}
 
-		const offset = wholeAt(full, Math.max(0, Math.min(Math.floor(finite(options.offset) ?? 0), full.length)));
+		const offset = wholeAt(full, Math.max(0, Math.min(finite(options.offset) ?? 0, full.length)));
 		if (offset + limit >= full.length) return { ok: true, text: full.slice(offset) };
 		const end = lineEnd(full, offset, offset + limit);
 		return { ok: true, text: `${full.slice(offset, end)}\n…[characters ${offset + 1}-${end} of ${full.length}. Try {grep}; next page {offset:${end}}]` };

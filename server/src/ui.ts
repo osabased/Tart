@@ -264,10 +264,13 @@ const assetCache = new Map<number, Source>();
 let cachedBytes = 0;
 /** What the scene that is being drawn found no picture for. The next one looks again, since it may be there by then. */
 const missing = new Set<number>();
+/** Read once a scene for the same reason. */
+let uploads: Record<string, string> | undefined;
 
 function loadAsset(asset: number): Source | undefined {
 	if (missing.has(asset)) return undefined;
-	const file = readAssets()[String(asset)];
+	uploads ??= readAssets();
+	const file = uploads[String(asset)];
 	const decoded = file && existsSync(file) ? decodePng(readFileSync(file)) : undefined;
 	if (!decoded) {
 		missing.add(asset);
@@ -418,6 +421,7 @@ export function renderUiScene(scene: UiScene): { surface: Surface; note: string 
 	const height = Math.max(1, Math.round(scene.height * s));
 	const surface = new Surface(width, height);
 	missing.clear();
+	uploads = undefined;
 
 	for (const node of scene.nodes ?? []) {
 		if (typeof node.x !== "number" || typeof node.w !== "number") continue;
