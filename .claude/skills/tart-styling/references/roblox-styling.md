@@ -78,9 +78,9 @@ A token is looked up from the sheet its rule is in, then along what that sheet d
 **Path2D**: Closed, Color3, Thickness, Visible, ZIndex (control points/curve shape aren't
 stylable, so set those directly; see [path2d.md](../../tart-ui/references/path2d.md)) · **CanvasGroup**: GroupColor3, GroupTransparency
 
-Modifiers (also as `::` phantoms): **UICorner** CornerRadius + per-corner radii · **UIGradient** Color, Enabled, Offset, Rotation, Transparency · **UIPadding** PaddingBottom/Left/Right/Top · **UIShadow** BlurRadius, Color, Enabled, Offset, Spread, Transparency, ZIndex · **UIStroke** ApplyStrokeMode, Color, Enabled, LineJoinMode, Thickness, Transparency
+Modifiers (also as `::` phantoms): **UICorner** CornerRadius + per-corner radii · **UIGradient** Color, Enabled, Offset, Rotation, Transparency · **UIPadding** PaddingBottom/Left/Right/Top · **UIShadow** BlurRadius, Color, Offset, Spread, Transparency, ZIndex · **UIStroke** ApplyStrokeMode, Color, Enabled, LineJoinMode, Thickness, Transparency
 
-Layouts: **UIListLayout** HorizontalFlex, ItemLineAlignment, Padding, VerticalFlex, Wraps · **UIGridStyleLayout** FillDirection, HorizontalAlignment, SortOrder, VerticalAlignment · **UIGridLayout** CellPadding, CellSize, FillDirectionMaxCells, StartCorner · **UIPageLayout** Animated, Circular, Easing*, GamepadInputEnabled, Padding, ScrollWheelInputEnabled, TouchInputEnabled, TweenTime
+Layouts: **UIListLayout** HorizontalFlex, HorizontalPadding, ItemLineAlignment, Padding, VerticalFlex, VerticalPadding, Wraps · **UIGridStyleLayout** FillDirection, HorizontalAlignment, SortOrder, VerticalAlignment · **UIGridLayout** CellPadding, CellSize, FillDirectionMaxCells, StartCorner · **UIPageLayout** Animated, Circular, Easing*, GamepadInputEnabled, Padding, ScrollWheelInputEnabled, TouchInputEnabled, TweenTime
 
 Constraints: **UIAspectRatioConstraint** AspectRatio, AspectType, DominantAxis · **UISizeConstraint** MaxSize, MinSize · **UITextSizeConstraint** Max/MinTextSize · **UIScale** Scale · **UIFlexItem** FlexMode, GrowRatio, ItemLineAlignment, ShrinkRatio
 

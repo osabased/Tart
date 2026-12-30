@@ -5,7 +5,8 @@ From the Roblox docs: [guide](https://create.roblox.com/docs/ui/2D-paths), [Path
 A `Path2D` draws a stroked spline through control points, under a `ScreenGui`, `SurfaceGui` or any
 GuiObject. Use it for strokes that react to runtime data: dividers, progress arcs, connectors, graph
 lines, and paths to move other GuiObjects along. It has no fill, so a fixed filled shape is a
-[tart-icons](../../tart-icons/SKILL.md) asset.
+[tart-icons](../../tart-icons/SKILL.md) asset. `mount_story` and `screenshot_ui` don't draw it, so check
+it with `capture_view` in a playtest.
 
 ## Making one
 

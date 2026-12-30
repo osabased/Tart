@@ -133,7 +133,8 @@ the source and stays.
    and cost about a function call each, and get a yes once for the whole list.
 3. Send [the labeller prompt](scan.md#the-labeller--prompt-for-the-step-2-label-pass) to a subagent with
    the approved list. It edits the files on disk (Rojo syncs them) and returns one line per label.
-4. Verify in one timeline: start a playtest, `get_logs { severity = "error" }` for compile errors,
+4. Verify in one timeline: start a playtest, `get_logs { context = "server", severity = "error" }` and
+   the same with `context = "client"` for compile errors,
    and a `tart.Profile.Observe` with every new label in `labels`. Each label should come back with `n > 0`; a
    missing one is an unbalanced pair or code that didn't run in the window. A script that fails
    to compile gets its labels taken back out straight away (git has the previous version).

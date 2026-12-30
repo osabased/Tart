@@ -203,7 +203,8 @@ A section is timed between two breakpoints that never stop: one on `fromLine`, o
 of code after `toLine`. Several sections can nest or sit side by side. Rules:
 
 - Cover **whole statements**. A range that starts or ends inside a block is refused, with the reason.
-- Something has to run after it in the same function. For a whole body, stop before the last statement.
+- For a whole body, cover everything up to its final `return`. Without one, cover it all: the function's `end` ends
+  the range.
 - Inside a loop a breakpoint is hit once and not on every pass, so cover the whole loop. For the cost per
   pass, divide by the count, or move the body into a function and use `autoSections`.
 - A run that returns early, errors or yields inside the range has no time. It's counted apart, so

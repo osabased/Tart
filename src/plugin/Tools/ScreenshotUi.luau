@@ -3,7 +3,7 @@
 -- Draws a GUI tree as a picture. Studio has no screenshot a plugin can take, so the Tart server draws it from a flat list
 -- this makes by walking the GuiObjects in render order and reading every visual property through GetStyled.
 --
--- It is a layout check, not a render: boxes, strokes, gradients, corner radii and rotation are exact; text is a
+-- It is a layout check, not a render: boxes and their rotation are exact, strokes, gradients and corners nearly; text is a
 -- bitmap font; EditableImage pixels are real, asset images are real when this server uploaded them
 -- (~/.tart/images/assets.json) and a placeholder otherwise, and a ViewportFrame is a box naming what's inside it.
 
@@ -30,7 +30,7 @@ Tool.Definition = {
 	name = "screenshot_ui",
 	description = "Draws a ScreenGui (or any GuiObject) as a PNG so you can look at the layout "
 		.. "instead of reading AbsolutePosition numbers. Reads styled values, so StyleSheet rules "
-		.. "show. Boxes, strokes, gradients, corners and rotation are exact; text is a bitmap "
+		.. "show. Boxes and rotation are exact, strokes, gradients and corners nearly; text is a bitmap "
 		.. "font (check overflow with TextFits, not by eye); EditableImage icons and assets that "
 		.. "upload_image published are real pixels, other asset images a tinted placeholder, "
 		.. "ViewportFrames a box naming their contents. "

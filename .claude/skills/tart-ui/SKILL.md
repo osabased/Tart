@@ -38,7 +38,7 @@ The human sees the same stories in the UI Labs plugin (asset 14293316215). Use o
 
 ## Writing a component
 
-Structure is `Instance.new` through `Make`. A component takes props and returns its root unparented. Sizes are pixels on the 1920×1080 stage. The controller's `UIScale` fits it in 1/20 steps.
+Structure is `Instance.new` through `Make`. A component takes props and returns its root unparented. Sizes are pixels on the 1920×1080 stage. The controller's `UIScale` fits it in 1/20 steps: off that grid, 1px lines land on half-pixels.
 
 ```lua
 local function HexStat(props: Props): ImageLabel
@@ -134,7 +134,6 @@ The controller makes the ScreenGui, a full-viewport backdrop, the 1920×1080 sta
 ## Things that bite
 
 - `UIListLayout` sorts by Name unless `SortOrder = LayoutOrder`.
-- A `UIScale` off the 1/20 grid puts 1px lines on half-pixels.
 - Anything that must look identical at every size is built at fixed pixels under one `UIScale`.
 - `UIGradient` multiplies `BackgroundColor3`: set the base white.
 - A default `UIAspectRatioConstraint` shrinks to fit. Set `AspectType`/`DominantAxis` on purpose.

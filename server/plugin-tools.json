@@ -1020,7 +1020,7 @@
     "timeoutMs": 300000
   },
   {
-    "description": "Draws a ScreenGui (or any GuiObject) as a PNG so you can look at the layout instead of reading AbsolutePosition numbers. Reads styled values, so StyleSheet rules show. Boxes, strokes, gradients, corners and rotation are exact; text is a bitmap font (check overflow with TextFits, not by eye); EditableImage icons and assets that upload_image published are real pixels, other asset images a tinted placeholder, ViewportFrames a box naming their contents. context plugin draws StarterGui as Studio lays it out; context client draws the player's live PlayerGui.",
+    "description": "Draws a ScreenGui (or any GuiObject) as a PNG so you can look at the layout instead of reading AbsolutePosition numbers. Reads styled values, so StyleSheet rules show. Boxes and rotation are exact, strokes, gradients and corners nearly; text is a bitmap font (check overflow with TextFits, not by eye); EditableImage icons and assets that upload_image published are real pixels, other asset images a tinted placeholder, ViewportFrames a box naming their contents. context plugin draws StarterGui as Studio lays it out; context client draws the player's live PlayerGui.",
     "inputSchema": {
       "properties": {
         "context": {

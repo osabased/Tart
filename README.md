@@ -58,7 +58,7 @@ They imitate Roblox, so confirm the final result in Studio with Tart.
 
 ## Setup
 
-You need **Node 22.13 or newer**, **git** and **Rojo 7.7** on your `PATH`. With Rokit, `rokit install` in the cloned folder gets Rojo.
+You need **Node 22.13 or newer**, **git** and **Rojo 7.8.1 or newer** on your `PATH`. With Rokit, run `rokit install` in the cloned folder before `npm ci`, and it gets Rojo.
 
 1. Clone and build. This also makes the Studio plugin, `Tart.rbxmx`.
 
@@ -137,7 +137,7 @@ In a script, every tool is `await tart.<name>(args)`.
 | `capture_view` | Takes pictures from any camera, up to 24 views in one call. In a playtest it can show exactly what the player sees, also on several devices at once. |
 | `mount_story` | Shows a UI Labs story in Studio. |
 | `screenshot_ui` | Draws a `ScreenGui` or one of its parts to a PNG. |
-| `audit_ui` | Checks spacing, strokes, corners, type and alignment. |
+| `audit_ui` | Checks strokes, corners, flat fills, fonts, bold text and centred text for signs of generated-looking UI. |
 | `inspect_style` | Explains which `StyleSheet` rules reached an instance and which didn't. |
 | `upload_image` | Uploads a PNG to Roblox and returns its asset id. |
 
@@ -156,7 +156,7 @@ Good to know:
 - **Ready to play:** a playtest answers once the game has loaded. If yours needs more, such as a round that has begun, write `.tart/ready.server.luau` or `.tart/ready.client.luau`, which returns true when that side can be played. `tart.help("ready")` has an example.
 - **Errors:** a one-player `playtest` started with `variables: true` also shows the local variables where an error happened. This works on Windows, with Studio set to never break on errors.
 - **Video:** `playtest({ action: "run", record: true, ... })` keeps an `.mp4` of the player's view, with sound, in `~/.tart/videos/`. Studio records up to 30 seconds, of one player.
-- **Publishing:** `await tart.publish({ placeId: 123, live: true })` runs `rojo upload` on the project in your agent's folder. It replaces the whole live place with what the files build, so anything that is only in Studio is lost from it. Without `live: true` it sends nothing. It needs Rojo 7.8.1 or later. With `placeId` in the project file you don't have to name it.
+- **Publishing:** `await tart.publish({ placeId: 123, live: true })` runs `rojo upload` on the project in your agent's folder. It replaces the whole live place with what the files build, so anything that is only in Studio is lost from it. Without `live: true` it sends nothing. With `placeId` in the project file you don't have to name it. For a Rogen project, have Rogen write its `.project.json` first and pass that as `project`.
 - **Building:** `tart.Scene.Lint(root)` in Luau finds floating and buried parts, surfaces that flicker, and collision mistakes.
 - **Icons:** `node server/scripts/icons.mjs spec.json` draws SVG icons as large PNGs, ready for `upload_image`. Run `npm --prefix openpencil-headless install` once before the first one.
 
@@ -181,7 +181,7 @@ Say who owns the assets in `tart.assets.json`, in the game's folder. `input` and
 
 A group's assets take `{ "groupId": 123 }`. The Open Cloud key is the one under [Settings](#settings). The module follows the folders, so `assets/ui/coin.png` is `assets.ui.coin` in Luau. Commit it with `tart.assets.lock.json`, which keeps an unchanged file from being uploaded again.
 
-- **Files:** png, jpg, bmp, tga, mp3, ogg, wav, flac, mp4, mov, fbx, gltf, glb, rbxm and rbxmx, up to 20 MB, or 3.75 GB for a video. Pictures have to be under 8000x8000. Roblox checks the rest, such as how long a sound is and [how many you may upload](https://create.roblox.com/docs/cloud/guides/usage-assets#supported-asset-types-and-limits).
+- **Files:** png, jpg, jpeg, bmp, tga, mp3, ogg, wav, flac, mp4, mov, fbx, gltf, glb, rbxm and rbxmx, up to 20 MB, or 3.75 GB for a video. Pictures have to be under 8000x8000. Roblox checks the rest, such as how long a sound is and [how many you may upload](https://create.roblox.com/docs/cloud/guides/usage-assets#supported-asset-types-and-limits).
 - **Animations:** a `.rbxm` or `.rbxmx` in a folder named `animations`, at any depth, is uploaded as an Animation. Anywhere else it is a Model.
 - **3D models:** an fbx, gltf or glb becomes a Model with MeshParts in it. Open Cloud has no way to choose import settings such as scale, so use Studio's Importer when they matter.
 - **Videos:** Roblox takes [2,000 Robux for each](https://create.roblox.com/docs/ui/video-frames). Tart uploads one only when `tart.assets.json` has `"videoPrice": 2000`, the most you'll pay for each.
@@ -239,12 +239,12 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TART_PROJECT` | nearest `default.project.json` | The Rojo project that `apply_fix`, drift checks and `tart.sync` use. |
+| `TART_PROJECT` | nearest `default.project.json` | The Rojo project that `apply_fix`, drift checks, `tart.sync` and `tart.publish` use. |
 | `TART_MODE` | `code` | `code` gives the agent only `execute`. `hybrid` adds `run_luau`, `query` and `playtest` as tools of their own. `classic` lists every tool. |
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. The contact sheets in `views` go after 30 days. |
 | `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. |
-| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key. A page in your browser asks for it when you first publish, and `tart.key()` opens that page at any other time. One key works for every project. Windows encrypts it, and a Mac keeps it in the Keychain. It is used for [`assets`](#assets-from-files), and for `upload_image` where Studio can't upload by itself. It needs to read and write assets. For `tart.publish` it needs `universe:publish` for the game, on a key of a user and not a group. |
+| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key. A page in your browser asks for it when you first publish, and `tart.key()`, or `node "<path to Tart>/server/dist/index.js" key` in a terminal, opens that page at any other time. Do that before your first `assets` or `upload_image`. One key works for every project. Windows encrypts it, and a Mac keeps it in the Keychain. [`assets`](#assets-from-files) and `upload_image` need it to read and write assets. For `tart.publish` it needs `universe:publish` for the game, on a key of a user and not a group. |
 | `ROBLOX_GROUP_ID` | none | `upload_image` uploads to this group instead of your account. |
 
 <details>
@@ -252,7 +252,7 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 
 | Variable | Default | What it does |
 |---|---|---|
-| `TART_TIMEOUT_MS` | `30000` | How long one tool may take. |
+| `TART_TIMEOUT_MS` | `30000` | How long a tool without a limit of its own may go without reporting progress. |
 | `TART_CODE_TIMEOUT_MS` | `120000` | How long an `execute` script may run, not counting the tools it calls. |
 | `TART_MAX_CALL_MS` | `900000` | The longest any call may take, whatever progress it reports. |
 | `TART_MAX_MESSAGE_MB` | `64` | The largest message the plugin may send. |
@@ -282,6 +282,7 @@ Run `tart.status()` first. It lists the connected windows, or says what to do wh
 | `server/` | The MCP server, the sandbox that runs `execute` scripts, and the background process. |
 | `src/plugin/` | The Studio plugin: panel, tools and playtest runner. |
 | `src/rojo/` | What Tart puts into Rojo's plugin so that `tart.sync()` can connect it. |
+| `tests/` | The plugin's tests, and the simulated Studio they run in. |
 | `.claude/skills/` | The guides for agents. |
 | `openpencil-headless/` | An optional MCP server for drawing icons. |
 | `docs/` | [The protocol](docs/protocol.md), [updates](docs/plugin-updates.md) and [a building benchmark](docs/benchmark-cathedral.md). |

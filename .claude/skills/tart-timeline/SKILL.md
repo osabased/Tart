@@ -61,7 +61,7 @@ With several clients, every client gets every write, and of two assignments to o
 
 ## Assertion
 
-Runs in Studio **after** every context finishes, with `ctx` and `tart`. An expression needs no `return`. `true` passes; `false`, nil or an error fails. Any other value is neither: the reply starts with `DONE` and gives it back. In `execute` the reply is `data`: `passed`, `value` (what the assertion returned), `returned` (what the events did), `ctx` and `notes`. With no assertion, a run is `DONE`, or `FAIL` when an event failed. A run that fails or is cut short still gives back what it had by then: `ctx`, what events returned, pictures, and what the assertion said.
+Runs in Studio **after** every context finishes, with `ctx` and `tart`. An expression needs no `return`. `true` passes; `false`, nil or an error fails. Any other value is neither: the reply starts with `DONE` and gives it back. In `execute` the reply is `data`: `passed`, `value` (what the assertion returned), `returned` (what the events did), `ctx` and `notes`. With no assertion, a run is `DONE`, or `FAIL` when an event failed. A run that fails throws in `execute`, so there is no `data` to read. The error's text holds what it had by then (`ctx`, what events returned, what the assertion said), and its pictures still come back. A text that was cut ends with the `tart.out` call for the rest.
 
 ## tart library
 

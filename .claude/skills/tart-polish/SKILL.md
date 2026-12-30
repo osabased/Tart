@@ -9,7 +9,7 @@ Build with [tart-ui](../tart-ui/SKILL.md) or [tart-icons](../tart-icons/SKILL.md
 
 ## Running passes on your own
 
-The user picks refs and direction, sees check-ins and signs off. Between check-ins you can run alone if every pass clears these gates. Only a pass that clears all of them is logged as kept. A failed gate tops the next fix list, above any critique.
+The user picks refs and direction, sees check-ins and signs off. Between check-ins you can run alone if every pass clears these gates. Only a pass that clears all of them is done. `kept` in the score log says less: that the pass wasn't reverted. A failed gate tops the next fix list, above any critique.
 
 | gate | how | fails when |
 |---|---|---|
@@ -63,7 +63,7 @@ Before the first panel, read [critic-panel.md](references/critic-panel.md) for t
 `pass-sheet.py` is in this guide's `scripts/` folder and needs Python with Pillow (`uv run --with pillow python <script>` works too).
 
 - **Stills:** render like the main ref (tart-visual-loop says with which tool), then `pass-sheet.py compare <out> <renders...> --ref <main ref>`. It writes `<out>-gray.png`, `<out>-phone.png` (each render shrunk and blown back up) and `<out>-vs-ref.png`.
-- **Size sweep:** a whole screen is one `capture_view devices=[...]` picture already. For a component, `mount_story` at each `size`, then `pass-sheet.py strip <out>.png <files...> --vertical`.
+- **Size sweep:** a whole screen is one `capture_view devices=[...]` picture already. For a component, `mount_story` at each `size`, and copy the picture under its own name before the next mount, which writes to the same file. Then `pass-sheet.py strip <out>.png <files...> --vertical`.
 - **Motion:** make the effect deterministic (pass the clock in, or expose `Render(view, t)`), draw 6–10 frames, and `pass-sheet.py strip` them with `--labels 0,0.07,0.14`. Live, call `tart.Film(seconds, count)` where the effect starts: one timed sheet, ready for the critics ([how, and how fast it can go](../tart-debugging/SKILL.md#what-the-player-sees)).
 - Save under `refs/passes/` with the pass number.
 

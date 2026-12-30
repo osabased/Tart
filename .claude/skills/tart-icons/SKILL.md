@@ -41,8 +41,9 @@ Run `node <tart>/server/scripts/icons.mjs <spec.json>`. It writes `~/.tart/image
 - Draw **white on transparent** and tint at runtime with an `ImageColor3` rule per tag (`ImageLabel.Cyan { ImageColor3 = "$Cyan" }`).
 - To change a set, edit the generator and rerun. The `.fig` is for opening in the OpenPencil app, and a rerun overwrites it.
 - Upload with `upload_image file=cp-hex` (name is `<set>-<icon>`) and put the id in `Assets.luau`, the only file that knows ids.
-- Upload only icons with no id yet. Every rerun makes a new asset.
+- Upload only icons with no id yet, since every upload makes a new asset.
 - When the picture changes, re-upload and update `Assets.luau`. `~/.tart/images/assets.json` maps ids to PNGs so `screenshot_ui` draws real pixels.
+- For a game kept in files, `node <tart>/server/dist/index.js assets`, run in its folder, can do this for the whole set instead. Name the owner in `tart.assets.json` (`{"creator": {"userId": 123}}` or `groupId`) and put the PNGs in `assets/`: it uploads what changed and writes the ids to a Luau module that takes the place of `Assets.luau`. `screenshot_ui` shows those pictures as placeholders.
 
 ## Plates: where UI depth comes from
 
@@ -84,9 +85,9 @@ upload_image file=cp-badge
 ## Setup and quirks
 
 - Once per clone: `npm --prefix <tart>/openpencil-headless install`.
-- Uploading needs an Open Cloud key once. `tart.key()` asks the user for it on a page in their browser, so it never enters the chat, and saves it for every project. If they paste one in the chat, store it with `upload_image apiKey=...` and tell them to rotate it. `tart.publish` uses the same key.
+- Uploading needs an Open Cloud key once. `tart.key()` asks the user for it on a page in their browser, so it never enters the chat, and saves it for every project. If they paste one in the chat, store it with `upload_image apiKey=...` and tell them to rotate it. `tart.publish` and the `assets` command use the same key.
 - When an export comes out cropped, the wrong size or blank, or before changing `openpencil-headless/`, read [openpencil-notes.md](references/openpencil-notes.md).
 
 ## Canvas, pixel data only
 
-`tart.Canvas` wraps `EditableImage` for genuine pixel data (heightmaps, noise, live charts). It's 1024 max, never saved with the place, and a plugin reload kills it. Nothing a player sees comes from it. `upload_image root=<ImageLabel> allowSmall=true` uploads one up to 512×512. For a bigger one, `tart.Render` it and upload the file, also with `allowSmall=true`.
+`tart.Canvas` wraps `EditableImage` for genuine pixel data (heightmaps, noise, live charts). It's 1024 max, never saved with the place, and a plugin reload kills it. Nothing a player sees comes from it. `upload_image root=<ImageLabel> allowSmall=true` uploads one up to 512×512. A bigger one goes through `tart.Render` and `upload_image file=`, which keeps only what `Clear`, `Rect`, `Circle` and `Line` drew. So keep pixels you write yourself within 512×512.

@@ -1,6 +1,6 @@
 # Tart bridge protocol
 
-Everything the Studio plugin needs to do. You shouldn't have to open the TypeScript.
+Everything the Studio plugin needs to do.
 
 ## The shape of it
 
@@ -14,7 +14,7 @@ reaches out, so it doesn't care whether Studio is open.
 
 **Your plugin owns the tools.** You write them in Luau with their own names, descriptions
 and schemas, hand the list to the server when you connect, and Claude can call them. The
-server adds a few of its own (`tart_status`, `query`, `define`, `libs`, `open`, `close`, `save`, `sync`) and never needs
+server adds a few of its own (`tart_status`, `query`, `define`, `libs`, `open`, `close`, `save`, `sync`, `publish`, `key`) and never needs
 editing to add yours.
 
 But for the `part` and `peer` frames below, every message both ways is one JSON object, [JSON-RPC 2.0](https://www.jsonrpc.org/specification)
@@ -159,7 +159,7 @@ One entry per tool, in `hello` and in `tools/changed`:
 | `timeoutMs` | Optional. Overrides the 30s default for this one tool |
 
 Check the arguments yourself, and return an error result when they're wrong. Only calls from `execute` are held against the
-schema first, and only their names, kinds, limits and enums at the top level (`findArgumentProblem`).
+schema first, and only at the top level: names, required ones, kinds, enums and most limits (`findArgumentProblem`).
 
 A malformed entry rejects the **whole** registration, so nothing half-registers. Tart's plugin therefore checks each one
 first (`Bridge/Registry.luau`): a bad tool is left out and named in Studio's Output.
@@ -467,7 +467,7 @@ out of time: it then cancels the tool it called.
 
 The server resolves the name against the **edit** session's tools (a peer's calls through its window), routes on `arguments.context` exactly as an MCP call would, and replies with
 `{ "ok": true, "result": <tool result> }`. `test` is the playtest it is for (see
-"The playtest"), and the tool called gets it as `__test`, beside `__depth`. `depth` counts how deep the chain is; past 4 it's
+"The playtest"), and the tool called gets it as `__test`, beside `__depth`. `depth` counts how deep the chain is, from 0; at 4 it's
 refused as a loop. `fromGame: true` marks a call that code in the running game's VM made. The game's own scripts run in
 that VM, so such a call may only read (tools tagged `readOnly`) or run code in a game's VM. A call whose caller's connection drops is cancelled too. Internal tools — anything tagged
 `internal` — are reachable here and never advertised to the MCP client.
@@ -751,6 +751,8 @@ failure into an `isError` result.
 | `-32602` | Bad params — malformed tool definition, bad arguments |
 | `-32603` | It was tried and failed, such as a `tool/invoke` that got no answer |
 | `-32000` | Unauthorized — bad token |
+| `-32001` | A DataModel took too long to answer, such as while `test/ready` waited for it |
+| `-32002` | A DataModel's connection closed before it answered |
 | `-32003` | The playtest's edit window isn't connected |
 | `-32004` | Unsupported `protocolVersion` |
 

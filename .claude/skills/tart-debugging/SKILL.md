@@ -75,7 +75,7 @@ ctx.hit = tart.Bench.Summarise(report)
 
 - Other options: `seconds` and `args`. `perFrame` yields between batches like real load.
 - **Read `p99Ms`, not `meanMs`**; a p99 forty times the median is the hitch.
-- Bench says how long, not where the time goes or what else ran. `profile_scripts` with `autoSections` does.
+- Bench says how long, not where the time goes or what else ran. `profile_scripts` with `observe` and `autoSections` does.
 
 ## Bugs that are hard to reproduce
 

@@ -61,7 +61,8 @@ mise run live -- --compare      # the same jobs on Tart, the original and Roblox
 
 A pass holds until Studio's version or something the check used changes. The server counts whole for every check, and so
 does code the checks share. The plugin counts by the tools a check called, so a change to the bridge brings back nearly every
-check. The checks marked `asksStudio` pass over both. `--list` says which would run and why.
+check. The checks marked `asksStudio` leave out the server and the plugin's tools, and count only the fixture and the checks'
+own code. `--list` says which would run and why.
 
 It builds, opens a test place in Studio windows of its own, and leaves nothing behind, also after Ctrl+C. Your own windows and
 plugins stay as they are. `--keep` leaves the windows open, which saves the next run opening them. `--trace` writes down every
@@ -80,10 +81,9 @@ which is after Studio has signed in. Play Solo runs in the window's own process 
 multiplayer test that a check starts past Tart, with `StudioTestService` itself, is in nobody's queue, so start it through
 `playtest`.
 
-A built server is picked up by itself: the background process restarts once no call or playtest is running. Open chats keep the old
-one until a new session. After a change to `sandbox-worker.ts` or what it imports, one whose sandbox isn't running yet can't
-run scripts any more and says that it needs a new session. Copy `Tart.rbxmx` to Studio's plugins folder. Restart Studio then, unless its
-setting `ReloadLocalPluginsOnChange` is on.
+A built server is picked up by itself, though not by open chats, and [plugin updates](plugin-updates.md) says when. After a
+change to `sandbox-worker.ts` or what it imports, an open chat whose sandbox isn't running yet can't run scripts any more
+and says that it needs a new session. Copy a built `Tart.rbxmx` to Studio's plugins folder yourself.
 
 ## With real agents
 

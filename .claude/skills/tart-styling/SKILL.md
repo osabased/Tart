@@ -57,12 +57,12 @@ Live patching causes the bake-in trap and half-applied states. Beyond a one-prop
 ## Looking at it
 
 `screenshot_ui` and `mount_story` draw the tree themselves, so they work in edit and need no playtest. In their pictures:
-- Boxes, strokes, gradients, corners, rotation and clipping are exact.
+- Box positions, sizes, fills and rotation are exact. These aren't: a stroke is always centred on the edge, a gradient shows only on a box's background and without its `Offset`, all four corners get one radius, and a rotated box clips as if upright.
 - Text is a bitmap font. Check overflow with `TextFits`, and judge fonts and baselines in `capture_view`.
 - **9-slice is not drawn.** A plate you uploaded is stretched over its box, so its corners look wrong here and right in the game.
-- Images this machine didn't publish with `upload_image` are tinted placeholders, and ViewportFrames are labelled boxes.
+- Images this machine didn't publish with `upload_image`, and `EditableImage`s over 128px a side, are tinted placeholders. ViewportFrames are labelled boxes.
 - Uncovered viewport is a grey checker, and the text names the empty edges. Put a full-size backdrop behind a fixed stage.
-- `UIShadow` and text outlines are left out.
+- `UIShadow`, text outlines, `Path2D` and a `CanvasGroup`'s own colour and transparency are left out.
 
 For the real pixels, use `capture_view` in a playtest: it shows what the player sees. The picture is at most 1120 px wide by default, so pass `maxSide=1920` to judge fonts, baselines and thin lines. `devices` shows the view on several devices ([how, and its limits](../tart-ui/SKILL.md#the-loop)).
 
