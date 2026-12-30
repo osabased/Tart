@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { copyFile, mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { Playtest } from "../bridge/playtest.js";
@@ -9,6 +9,7 @@ import { sanitizeName } from "../bridge/windows.js";
 import { config } from "../config.js";
 import type { CallLimits } from "../limits.js";
 import { errorResult } from "../results.js";
+import { mp4Seconds } from "./mp4.js";
 import { StudioServer } from "./studio-server.js";
 
 /** Studio ends a recording by itself then, and says nothing of it. */
@@ -20,19 +21,30 @@ export interface Video {
 	seconds: number;
 }
 
-type Outcome = { video: Video } | { problem: string };
+type Outcome = { video: Video; notice?: string } | { problem: string };
 
 export const videoLine = ({ path, seconds }: Video) => `video: ${path} (${seconds} s)`;
 
-async function keep({ artifacts }: { artifacts?: { video?: string; manifest?: string } }, placeName: string): Promise<Video> {
+const inTenths = (seconds: number) => Math.round(seconds * 10) / 10;
+
+/** Studio's own count goes on when it stops writing the file, seen once in 23 recordings, and it calls that one complete too. */
+function shortfall(seconds: number, reported: number): string | undefined {
+	if (reported - seconds > 0.5) return `the video stops after ${inTenths(seconds)} s of the ${inTenths(reported)} s that Studio recorded, so record it again if you need the rest`;
+	return reported < LONGEST_SECONDS ? undefined : `Studio records ${LONGEST_SECONDS} s at most, so the video may lack the end`;
+}
+
+async function keep({ artifacts }: { artifacts?: { video?: string; manifest?: string } }, placeName: string): Promise<Outcome> {
 	if (!artifacts?.video || !artifacts.manifest) throw new Error("Studio gave no file");
 	const { video } = JSON.parse(readFileSync(artifacts.manifest, "utf8")) as { video: { duration_seconds: number } };
+	const bytes = await readFile(artifacts.video);
+	const seconds = mp4Seconds(bytes);
+	if (seconds === undefined) throw new Error("Studio's file can't be played");
 	const folder = join(config.stateDir, "videos");
 	await mkdir(folder, { recursive: true });
 	const path = join(folder, `${sanitizeName(placeName)}-${Date.now()}.mp4`);
 	// Studio empties its own folder when the next playtest starts, in any window.
-	await copyFile(artifacts.video, path);
-	return { path, seconds: Math.round(video.duration_seconds * 10) / 10 };
+	await writeFile(path, bytes);
+	return { video: { path, seconds: inTenths(seconds) }, notice: shortfall(seconds, video.duration_seconds) };
 }
 
 /** A playtest's video. It is lost once the game has ended, so whatever ends the test collects it first. */
@@ -54,7 +66,7 @@ export class Recording {
 
 	private async stop(): Promise<Outcome> {
 		try {
-			return { video: await keep(await this.studio.call("video_capture", { is_start: false, datamodel_type: "Client" }), this.placeName) };
+			return await keep(await this.studio.call("video_capture", { is_start: false, datamodel_type: "Client" }), this.placeName);
 		} catch (err) {
 			return { problem: (err as Error).message };
 		} finally {
@@ -71,9 +83,9 @@ async function withVideo(test: Playtest | undefined, reply: CallToolResult): Pro
 	const outcome = await test.recording.collect();
 	test.recording = undefined;
 	if ("problem" in outcome) return withNotice(reply, `the recording is lost: ${outcome.problem}`);
-	const { video } = outcome;
+	const { video, notice } = outcome;
 	const told: CallToolResult = { ...reply, content: [...reply.content, { type: "text", text: videoLine(video) }], structuredContent: { ...reply.structuredContent, video } };
-	return video.seconds < LONGEST_SECONDS ? told : withNotice(told, `Studio records ${LONGEST_SECONDS} s at most, so the video may lack the end`);
+	return notice ? withNotice(told, notice) : told;
 }
 
 /** Runs a tool that may start or end a playtest, and records the one it starts when `record` is asked for. */

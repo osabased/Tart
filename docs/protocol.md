@@ -706,6 +706,8 @@ that one (`studio/studio-server.ts`) for `save` and for `playtest` with `record`
   `playtest` or `run_timeline` gives it (`studio/recording.ts`). It is then copied to
   `videos` in the state folder, because Studio empties its own folder when the next playtest starts.
 - **Studio ends a recording after 30 s** and reports it as complete. The reply says that the end may be missing.
+- **Studio can stop writing the file early**, and still report the full length as complete. So `seconds` is what the file
+  itself says (`studio/mp4.ts`), and the reply says when that is shorter.
 
 ## Luau gotchas
 
