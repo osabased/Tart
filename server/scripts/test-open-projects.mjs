@@ -39,7 +39,7 @@ describe("tart.open of a project", { skip: !isWindows }, () => {
 
 		// What somebody saved over the build is theirs.
 		writeFileSync(file, "saved by hand");
-		assert.match(await run("return tart.place((await tart.places())[0]).close()"), /saved in it before: .*saved .*\.rbxl/);
+		assert.match(await run("return tart.place((await tart.places())[0]).close()"), /saved in it before is in .*saved .*\.rbxl/);
 		assert.deepEqual(readdirSync(places).filter((name) => name.startsWith("Burrito_Shop")).length, 1);
 	});
 

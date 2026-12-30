@@ -1,0 +1,101 @@
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { SessionRegistry } from "../bridge/registry.js";
+import type { Session } from "../bridge/session.js";
+import type { OpenWindow } from "../bridge/windows.js";
+import { robloxFolder } from "../config.js";
+import { untilAborted, type CallLimits } from "../limits.js";
+import { textOf } from "../results.js";
+import { sleep } from "./processes.js";
+
+/** Where https://create.roblox.com/docs/studio/mcp has it. Tests stand in for it. */
+export const studioServer = {
+	command: process.platform === "win32" ? robloxFolder("mcp.bat") : "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP",
+	args: [] as string[],
+	/** For 2 s after it starts it can list no window, or one without its name. */
+	listedWithinMs: 8_000,
+	lookEveryMs: 100,
+};
+const ANSWERS_WITHIN_MS = 20_000;
+
+type Place = Pick<OpenWindow, "name" | "placeId">;
+
+interface Listed {
+	id: string;
+	/** Null for one that hasn't answered, or has no place open. */
+	name: string | null;
+	placeId?: number;
+	mode?: string;
+}
+
+export const isPublished = ({ placeId }: Pick<Place, "placeId">) => /^[1-9]\d*$/.test(placeId);
+const bareName = (name: string) => name.replace(/\.rbxlx?$/i, "");
+
+/** As far as the server tells places apart. */
+const isAlike = (a: Place, b: Place) => (isPublished(a) || isPublished(b) ? a.placeId === b.placeId : bareName(a.name) === bareName(b.name));
+const placeOf = ({ name, placeId }: Listed): Place => ({ name: name ?? "", placeId: String(placeId ?? 0) });
+
+/** Roblox's own MCP server, which comes with Studio, held to one window. It does what no plugin can: save a local file, and record video. */
+export class StudioServer {
+	private constructor(private readonly client: Client, private readonly pid: number | null, private studio: string) {}
+
+	static async connect(window: Session, registry: SessionRegistry, limits?: CallLimits): Promise<StudioServer> {
+		const place: Place = { name: window.placeName, placeId: window.placeId };
+		if (registry.windows().open.filter((each) => isAlike(each, place)).length > 1) throw new Error(`${place.name} is open twice, and Studio's own server can't tell the windows apart. Close one`);
+		const { command, args } = studioServer;
+		if (!existsSync(command)) throw new Error(`Studio's own MCP server isn't at ${command}. It comes with Studio, so ask the user to update it`);
+		// Nothing else in the bridge needs these.
+		const [{ Client }, { StdioClientTransport }] = await Promise.all([import("@modelcontextprotocol/sdk/client/index.js"), import("@modelcontextprotocol/sdk/client/stdio.js")]);
+		const client = new Client({ name: "tart", version: "0.1.0" });
+		const transport = new StdioClientTransport({ command, args, stderr: "ignore" });
+		const connecting = client.connect(transport, { timeout: ANSWERS_WITHIN_MS });
+		const server = new StudioServer(client, transport.pid, "");
+		try {
+			await (limits ? untilAborted(connecting, limits.signal) : connecting);
+			server.studio = await server.find(place, limits);
+			return server;
+		} catch (err) {
+			await server.close();
+			throw err;
+		}
+	}
+
+	private async find(place: Place, limits?: CallLimits): Promise<string> {
+		for (const until = Date.now() + studioServer.listedWithinMs; ; await sleep(studioServer.lookEveryMs)) {
+			limits?.signal.throwIfAborted();
+			const { studios } = JSON.parse(textOf((await this.ask("list_roblox_studios", {}, ANSWERS_WITHIN_MS)).content)) as { studios: Listed[] };
+			const found = studios.filter((each) => each.name && isAlike(placeOf(each), place));
+			// One that hasn't answered may be another of that name.
+			const isSettled = studios.every(({ name, mode }) => name || mode === "Unavailable");
+			if (found.length === 1 && isSettled) return found[0]!.id;
+			if (Date.now() < until) continue;
+			if (found.length > 1) throw new Error(`Studio's own server lists ${found.length} windows with ${place.name}. Close the others`);
+			if (found.length === 1) throw new Error("another Studio window doesn't answer, so it isn't sure which one is meant. Ask the user to look for a dialog that is open there");
+			throw new Error(`Studio's own server doesn't list ${place.name}. Ask the user to turn on "Enable Studio as MCP server" in the MCP settings of Studio's Assistant panel`);
+		}
+	}
+
+	private async ask(name: string, args: Record<string, unknown>, timeout: number): Promise<CallToolResult> {
+		return (await this.client.callTool({ name, arguments: args }, undefined, { timeout })) as CallToolResult;
+	}
+
+	/** Its answer's data, which it gives as text. */
+	async call(name: string, args: Record<string, unknown>, withinMs = ANSWERS_WITHIN_MS): Promise<Record<string, unknown>> {
+		const { content, isError } = await this.ask(name, { ...args, studio_id: this.studio }, withinMs);
+		const said = textOf(content);
+		if (isError) throw new Error(said);
+		const data = content.flatMap((block) => (block.type === "text" && block.text.startsWith("{") ? [block.text] : [])).at(-1);
+		return data === undefined ? {} : (JSON.parse(data) as Record<string, unknown>);
+	}
+
+	async close(): Promise<void> {
+		const ended = this.client.close().catch(() => {});
+		if (process.platform !== "win32" || this.pid === null) return ended;
+		// The batch file's cmd.exe ends when it's told to, but not what it started, if that hangs.
+		const hangs = setTimeout(() => execFile("taskkill", ["/pid", String(this.pid), "/T", "/F"], { windowsHide: true }, () => {}), 1_000);
+		await ended;
+		clearTimeout(hangs);
+	}
+}

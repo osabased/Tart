@@ -34,9 +34,14 @@ import { NO_PLACE, findWindows, withWindows, withoutWindows } from "./bridge/win
 import type { ProgressUpdate, Session } from "./bridge/session.js";
 import { OpenedWindows } from "./studio/opened.js";
 import { findPlace } from "./studio/place-files.js";
+import { recorded } from "./studio/recording.js";
+import { save } from "./studio/saving.js";
 import { findServable } from "./studio/serving.js";
 import { Syncing } from "./studio/syncing.js";
 import { WAITING_FOR_ITS_TURN } from "./studio/starts.js";
+
+/** They start and end playtests. */
+const PLAYS = new Set(["playtest", "run_timeline"]);
 
 const EAGER_TOOLS = new Set(["run_luau", "playtest"]);
 
@@ -167,6 +172,15 @@ const CLOSE_TOOL: Tool = {
 	annotations: { title: "Close a Studio window", destructiveHint: true },
 };
 
+const SAVE_TOOL: Tool = {
+	name: "save",
+	description:
+		"Saves the open place to the local .rbxl or .rbxlx file it was opened from, as Ctrl+S does. Not during a playtest, and not for a place on Roblox, a project's build or a place that has no file yet. " +
+		"It writes the user's file, so do it only when they want it saved. In `execute`: `tart.save()`, or `tart.place(handle).save()` to pick the window.",
+	inputSchema: { type: "object", properties: { place: { type: "string", description: "The window's handle." } }, required: ["place"] },
+	annotations: { title: "Save the place to its file", idempotentHint: true },
+};
+
 const SYNC_TOOL: Tool = {
 	name: "sync",
 	description:
@@ -211,6 +225,16 @@ async function handleClose(registry: SessionRegistry, opened: OpenedWindows, { p
 	if (!session) return errorResult(asked?.again ? unsure("close", "Tart's bridge was lost") : `close needs a window's own handle, and none is called ${JSON.stringify(place)}`);
 	try {
 		return { content: [{ type: "text", text: await whileTelling(onProgress, "closing Studio", () => opened.close(session, discard === true)) }] };
+	} catch (err) {
+		return errorResult((err as Error).message);
+	}
+}
+
+async function handleSave(registry: SessionRegistry, opened: OpenedWindows, { place }: Record<string, unknown>, onProgress?: (update: ProgressUpdate) => void, limits?: CallLimits): Promise<CallToolResult> {
+	const session = typeof place === "string" ? registry.windowNamed(place) : undefined;
+	if (!session) return errorResult(`save needs a window's own handle, and none is called ${JSON.stringify(place)}`);
+	try {
+		return { content: [{ type: "text", text: await whileTelling(onProgress, "saving", () => save(registry, opened, session, limits)) }] };
 	} catch (err) {
 		return errorResult((err as Error).message);
 	}
@@ -316,13 +340,14 @@ async function statusReport(registry: SessionRegistry, opened: OpenedWindows): P
 export function localService(registry: SessionRegistry, opened = new OpenedWindows(registry), syncing = new Syncing(registry, opened)): ToolService {
 	const retries = new RetryCache();
 	return {
-		list: () => [withWindows(STATUS_TOOL, registry.windows()), DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, CLOSE_TOOL, SYNC_TOOL, ...registry.list().map(advertise)],
+		list: () => [withWindows(STATUS_TOOL, registry.windows()), DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, CLOSE_TOOL, SAVE_TOOL, SYNC_TOOL, ...registry.list().map(advertise)],
 		call: (name, args, onProgress, limits, asked) => {
 			if (name === STATUS_TOOL.name) return statusReport(registry, opened);
 			if (name === DEFINE_TOOL.name) return handleDefine(registry, args, limits);
 			if (name === LIBS_TOOL.name) return Promise.resolve(handleLibs(registry, args));
 			if (name === OPEN_TOOL.name) return handleOpen(opened, args, onProgress, limits, asked);
 			if (name === CLOSE_TOOL.name) return handleClose(registry, opened, args, onProgress, asked);
+			if (name === SAVE_TOOL.name) return registry.whileServing(handleSave(registry, opened, args, onProgress, limits));
 			if (name === SYNC_TOOL.name) return registry.whileServing(handleSync(syncing, args, limits, asked));
 			return registry.whileServing(callLocal(registry, retries, name, args, onProgress, limits, asked));
 		},
@@ -517,8 +542,12 @@ async function callLocal(
 		// Stored here: it's the caller's secret, which Studio has no use for.
 		const stored = exposed.tool.name === "upload_image" && typeof apiKey === "string" && apiKey.trim() !== "" ? `[remembered the API key in ${storeApiKey(apiKey)}]` : undefined;
 		if (stored && !args.file && !args.root) return { content: [{ type: "text", text: stored }] };
-		const reply = await callWithLibs(session, target, exposed.tool.name, stored ? withoutKey : conditional ? readArgs : args, onProgress, limits, call);
-		const settled = withErrors(exposed.tool.name, target !== session, await settle(exposed.tool.name, reply, call.id));
+		const run = async (sent: Record<string, unknown>) => {
+			const reply = await callWithLibs(session, target, exposed.tool.name, sent, onProgress, limits, call);
+			return withErrors(exposed.tool.name, target !== session, await settle(exposed.tool.name, reply, call.id));
+		};
+		const sent = stored ? withoutKey : conditional ? readArgs : args;
+		const settled = (PLAYS.has(exposed.tool.name) ? await recorded(registry, session, sent, run, limits) : await run(sent)) as ToolResult;
 		if (stored) settled.content.push({ type: "text", text: stored });
 		const result = conditional ? validateRead(exposed, readArgs, ifRevision, settled) : settled;
 		// Only a real reply is cached: a timeout is exactly what's worth retrying.

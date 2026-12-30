@@ -14,7 +14,7 @@ reaches out, so it doesn't care whether Studio is open.
 
 **Your plugin owns the tools.** You write them in Luau with their own names, descriptions
 and schemas, hand the list to the server when you connect, and Claude can call them. The
-server adds a few of its own (`tart_status`, `query`, `define`, `libs`, `open`, `close`, `sync`) and never needs
+server adds a few of its own (`tart_status`, `query`, `define`, `libs`, `open`, `close`, `save`, `sync`) and never needs
 editing to add yours.
 
 But for the `part` and `peer` frames below, every message both ways is one JSON object, [JSON-RPC 2.0](https://www.jsonrpc.org/specification)
@@ -693,6 +693,19 @@ The old one has to pass everything above, and `open` fails if it doesn't. One th
 A window stays when the chat that asked for it ends, and `tart_status` says so. Tart doesn't close it by itself, because it
 can't know that nobody wants it: a chat may be picked up again by a new process, what the agent made there is unsaved, and
 the person may have asked for the window just to look at it.
+
+## 13. What only Studio's own server can do
+
+A plugin can neither save a local file nor record video. Studio comes with an MCP server that does both, so the bridge starts
+that one (`studio/studio-server.ts`) for `save` and for `playtest` with `record`, and ends it when it's done. No agent sees its
+50 tools. It knows windows by place id or file name only, so when two could be meant, Tart does nothing and says so.
+
+- **A save goes through the record of opened windows** (`whileSaving` in `studio/opened.ts`): what Tart saved isn't an outdated
+  file to the next `open`, and a file that somebody changed on disk meanwhile isn't overwritten.
+- **A video is gone once its playtest has ended**, so `Playtest.stop` collects it first, whatever asked for the stop, and the next reply of
+  `playtest` or `run_timeline` gives it (`studio/recording.ts`). It is then copied to
+  `videos` in the state folder, because Studio empties its own folder when the next playtest starts.
+- **Studio ends a recording after 30 s** and reports it as complete. The reply says that the end may be missing.
 
 ## Luau gotchas
 
