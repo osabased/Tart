@@ -1,6 +1,7 @@
 --!strict
 
 local Bridge = require(script.Parent.Parent.Bridge)
+local Edits = require(script.Parent.Parent.Exec.Edits)
 local fnv = require(script.Parent.Parent.Lib.Fnv)
 local Path = require(script.Parent.Parent.Path)
 local Query = require(script.Parent.Parent.Lib.Query)
@@ -68,12 +69,6 @@ Tool.Definition = {
 	tags = { title = "Search Scripts", readOnly = true, idempotent = true },
 }
 
--- The server hashes the file on disk the same way.
-local function fingerprint(source: string): number
-	-- Line endings and a trailing newline are the editor's business, not a real difference.
-	return fnv((source:gsub("\r\n", "\n"):gsub("%s+$", "")))
-end
-
 -- A minified line would be most of the reply, so only what surrounds the match is shown.
 local function clipLine(line: string, matchStart: number): string
 	if #line <= MAX_LINE_CHARS then return line end
@@ -100,7 +95,7 @@ local function checkDrift(root: Instance): Result
 		table.insert(scripts, {
 			path = Path.Names(instance),
 			className = instance.ClassName,
-			hash = fingerprint(source),
+			hash = fnv(Edits.Normalise(source)),
 		})
 	end)
 
@@ -135,8 +130,7 @@ local function checkDrift(root: Instance): Result
 end
 
 local function splitLines(source: string): { string }
-	local normalizedSource: string = string.gsub(source, "\r\n", "\n")
-	return string.split(normalizedSource, "\n")
+	return string.split(Edits.LineEnds(source, false), "\n")
 end
 
 type Read = { instance: Instance, path: string, className: string, source: string }
@@ -301,7 +295,7 @@ end
 local function showWhole(reads: { Read }, out: { string })
 	for _, read in reads do
 		table.insert(out, `=== {heading(read)}`)
-		table.insert(out, (string.gsub(string.gsub(read.source, "\r\n", "\n"), "%s+$", "")))
+		table.insert(out, Edits.Normalise(read.source))
 	end
 end
 
@@ -370,14 +364,8 @@ type Arguments = {
 }
 
 function Tool.Run(arguments: Arguments): Result
-	local root: Instance = game
-	if type(arguments.root) == "string" and arguments.root ~= "" then
-		local found, why = Path.Resolve(arguments.root :: string)
-		if not found then
-			return Reply.Fail(why :: string)
-		end
-		root = found
-	end
+	local root, why = Path.ResolveRoot(arguments.root)
+	if not root then return Reply.Fail(why :: string) end
 
 	if arguments.drift then
 		return checkDrift(root)
@@ -403,7 +391,7 @@ function Tool.Run(arguments: Arguments): Result
 		return Reply.Text(table.concat(out, "\n"))
 	end
 	if #reads == 0 then
-		if #scripts == 0 then table.insert(out, `no script under {if root == game then "the place" else root:GetFullName()}`) end
+		if #scripts == 0 then table.insert(out, `no script under {Path.Describe(root)}`) end
 		return answer()
 	end
 
@@ -434,7 +422,7 @@ function Tool.Run(arguments: Arguments): Result
 	if #matching == 0 then
 		local isScoped: boolean = named ~= nil and #named > 0
 		local chosen = if isScoped then nil else chooseNamed(scripts, { query })
-		table.insert(out, `no script under {if root == game then "the place" else root:GetFullName()} matched{if chosen then ", but this is called that:" else ""}`)
+		table.insert(out, `no script under {Path.Describe(root)} matched{if chosen then ", but this is called that:" else ""}`)
 		if isCutShort then table.insert(out, "-- .* .+ .- stayed within one line; put a newline in the query to match across lines") end
 		local called: { Read } = {}
 		for _, read in reads do

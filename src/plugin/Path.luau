@@ -92,6 +92,16 @@ function Path.Resolve(path: string): (Instance?, string?)
 	return nil, why
 end
 
+-- Like Resolve, with the whole place for no path.
+function Path.ResolveRoot(path: string?): (Instance?, string?)
+	if type(path) ~= "string" or path == "" then return game, nil end
+	return Path.Resolve(path)
+end
+
+function Path.Describe(root: Instance): string
+	return if root == game then "the place" else root:GetFullName()
+end
+
 local function scriptsAt(from: Instance, segments: { string }, at: number, found: { Instance })
 	if at > #segments then
 		if from:IsA("LuaSourceContainer") then table.insert(found, from) end

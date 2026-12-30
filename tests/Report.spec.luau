@@ -1,6 +1,6 @@
 --!strict
 
-local Report = require("../src/plugin/Timeline/Report")
+local Report = require("./loadPlugin")("Timeline/Report")
 
 local Spec = {}
 

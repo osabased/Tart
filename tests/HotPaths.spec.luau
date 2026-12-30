@@ -6,6 +6,11 @@ local loadPlugin = require("./loadPlugin")
 local LuauScan = loadPlugin("Lib/LuauScan", { modules = { LuauLexer = require("./lexer") } })
 local Lint = loadPlugin("Lib/Lint", { modules = { LuauScan = LuauScan } })
 
+local PLACE = {
+	ResolveRoot = function(): any return {} end,
+	Describe = function(): string return "the place" end,
+}
+
 local Spec: { [string]: () -> () } = {}
 
 local function found(source: string): string
@@ -62,7 +67,7 @@ local function reply(sources: { [string]: string }, arguments: any): string
 		table.insert(scripts, { Source = source, GetFullName = function(): string return name end })
 	end
 	return loadPlugin("Tools/LintHotpaths", {
-		modules = { Lint = Lint, Path = {}, Query = { Scripts = function(): (any, number) return scripts, 0 end } },
+		modules = { Lint = Lint, Path = PLACE, Query = { Scripts = function(): (any, number) return scripts, 0 end } },
 		globals = { game = roblox.Instance.new("DataModel") },
 	}).Run(arguments).content[1].text
 end
@@ -93,7 +98,7 @@ Spec["a second look lints only the scripts that changed"] = function()
 		table.insert(scripts, { GetFullName = function(): string return name end })
 	end
 	local tool = loadPlugin("Tools/LintHotpaths", {
-		modules = { Lint = counted, Path = {}, Query = { Scripts = function(): (any, number)
+		modules = { Lint = counted, Path = PLACE, Query = { Scripts = function(): (any, number)
 			scripts[1].Source, scripts[2].Source = "spawn(f)", text
 			return scripts, 0
 		end } },

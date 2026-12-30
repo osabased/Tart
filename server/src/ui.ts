@@ -72,10 +72,6 @@ function clamp01(n: number | undefined, fallback = 1): number {
 	return typeof n === "number" ? Math.min(Math.max(n, 0), 1) : fallback;
 }
 
-function inClip(clip: Rect | undefined, x: number, y: number): boolean {
-	return !clip || (x >= clip.x && y >= clip.y && x < clip.x + clip.w && y < clip.y + clip.h);
-}
-
 /** The values of a ColorSequence- or NumberSequence-shaped keypoint list at t. */
 function sampleAt(points: number[][], t: number): (index: number) => number {
 	const start = points.findIndex((point, i) => i < points.length - 1 && t >= (point[0] ?? 0) && t <= (points[i + 1]![0] ?? 1));
@@ -122,29 +118,56 @@ function boxOf(node: UiNode, s: number): Box {
 	};
 }
 
-/** Pixel centre into the box's own axes; returns how far outside its edge (<= 0 is inside). */
-function edgeDistance(box: Box, px: number, py: number): { d: number; lx: number; ly: number } {
-	const dx = px + 0.5 - box.cx;
-	const dy = py + 0.5 - box.cy;
-	const lx = dx * box.cos + dy * box.sin;
-	const ly = -dx * box.sin + dy * box.cos;
-	const ex = Math.abs(lx) - box.hw;
-	const ey = Math.abs(ly) - box.hh;
-	let d: number;
-	if (box.corner > 0) {
-		const qx = Math.max(ex + box.corner, 0);
-		const qy = Math.max(ey + box.corner, 0);
-		d = Math.hypot(qx, qy) + Math.min(Math.max(ex, ey) + box.corner, 0) - box.corner;
-	} else {
-		d = Math.max(ex, ey);
-	}
-	return { d, lx, ly };
+/** How far outside the box's edge a point on its own axes is; 0 or less is inside. */
+function edgeDistance({ hw, hh, corner }: Box, lx: number, ly: number): number {
+	const ex = Math.abs(lx) - hw;
+	const ey = Math.abs(ly) - hh;
+	if (corner <= 0) return Math.max(ex, ey);
+	const qx = ex + corner;
+	const qy = ey + corner;
+	// Math.hypot is slow, and only the rounded corners need it.
+	const outside = qx > 0 && qy > 0 ? Math.hypot(qx, qy) : Math.max(qx, qy, 0);
+	return outside + Math.min(Math.max(ex, ey) + corner, 0) - corner;
 }
 
-function bounds(surface: Surface, box: Box, pad: number): ReturnType<typeof pixelsWithin> {
-	const ex = Math.abs(box.cos) * box.hw + Math.abs(box.sin) * box.hh + pad;
-	const ey = Math.abs(box.sin) * box.hw + Math.abs(box.cos) * box.hh + pad;
-	return pixelsWithin(surface, box.cx - ex, box.cy - ey, box.cx + ex, box.cy + ey);
+/** The pixels that `clip` shows of a box and of `pad` around it. */
+function visible(surface: Surface, { cx, cy, hw, hh, cos, sin }: Box, clip: Rect | undefined, pad: number): ReturnType<typeof pixelsWithin> {
+	const ex = Math.abs(cos) * hw + Math.abs(sin) * hh + pad;
+	const ey = Math.abs(sin) * hw + Math.abs(cos) * hh + pad;
+	const area = pixelsWithin(surface, cx - ex, cy - ey, cx + ex, cy + ey);
+	if (!clip) return area;
+	return {
+		left: Math.max(area.left, Math.ceil(clip.x)),
+		top: Math.max(area.top, Math.ceil(clip.y)),
+		right: Math.min(area.right, Math.ceil(clip.x + clip.w)),
+		bottom: Math.min(area.bottom, Math.ceil(clip.y + clip.h)),
+	};
+}
+
+/** Paints each pixel that `clip` shows whose centre, `lx, ly` on the box's own axes, is more than `nearest` and up to `farthest` outside the box's edge. */
+function eachPixel(surface: Surface, box: Box, clip: Rect | undefined, nearest: number, farthest: number, paint: (x: number, y: number, lx: number, ly: number, d: number) => void): void {
+	const { cx, cy, hw, hh, cos, sin, corner } = box;
+	const { left, top, right, bottom } = visible(surface, box, clip, farthest * 2 + 1);
+
+	// An outline skips the hollow middle, which is most of an upright box.
+	const inset = Math.max(corner, -nearest) + 1;
+	const hollowLeft = Math.ceil(cx - hw + inset);
+	const hollowRight = Math.floor(cx + hw - inset);
+	for (let y = top; y < bottom; y++) {
+		const dy = y + 0.5 - cy;
+		const isHollow = sin === 0 && Math.abs(dy) < hh - inset;
+		for (let x = left; x < right; x++) {
+			if (isHollow && x >= hollowLeft && x < hollowRight) {
+				x = hollowRight - 1;
+				continue;
+			}
+			const dx = x + 0.5 - cx;
+			const lx = dx * cos + dy * sin;
+			const ly = -dx * sin + dy * cos;
+			const d = edgeDistance(box, lx, ly);
+			if (d > nearest && d <= farthest) paint(x, y, lx, ly, d);
+		}
+	}
 }
 
 function scaledClip(clip: Rect | undefined, s: number): Rect | undefined {
@@ -156,30 +179,31 @@ function fillBox(surface: Surface, node: UiNode, box: Box, s: number): void {
 	if (alpha <= 0) return;
 	const base = rgb(node.bg);
 	const clip = scaledClip(node.clip, s);
-	const area = bounds(surface, box, 1);
 	const grad = node.grad;
-	const gAngle = grad ? (grad.rot * Math.PI) / 180 : 0;
-	const gCos = Math.cos(gAngle);
-	const gSin = Math.sin(gAngle);
-
-	for (let y = area.top; y < area.bottom; y++) {
-		for (let x = area.left; x < area.right; x++) {
-			if (!inClip(clip, x, y)) continue;
-			const { d, lx, ly } = edgeDistance(box, x, y);
-			if (d > 0) continue;
-			let color = base;
-			let a = alpha;
-			if (grad) {
-				// UIGradient runs left to right at 0 degrees, along the element's own axes.
-				const t = Math.min(Math.max((lx * gCos + ly * gSin) / (2 * (Math.abs(gCos) * box.hw + Math.abs(gSin) * box.hh)) + 0.5, 0), 1);
-				// The engine multiplies the gradient into BackgroundColor3; a dark base stays dark whatever the sequence says.
-				const g = sampleColor(grad.colors, t);
-				color = [(g[0] * base[0]) / 255, (g[1] * base[1]) / 255, (g[2] * base[2]) / 255];
-				a *= sampleAlpha(grad.alphas, t);
-			}
-			surface.blend(x, y, color[0], color[1], color[2], a);
-		}
+	if (!grad) {
+		eachPixel(surface, box, clip, -Infinity, 0, (x, y) => surface.blend(x, y, base[0], base[1], base[2], alpha));
+		return;
 	}
+	const angle = (grad.rot * Math.PI) / 180;
+	const cos = Math.cos(angle);
+	const sin = Math.sin(angle);
+	const length = 2 * (Math.abs(cos) * box.hw + Math.abs(sin) * box.hh);
+	let last: number | undefined;
+	let color = base;
+	let opacity = alpha;
+	eachPixel(surface, box, clip, -Infinity, 0, (x, y, lx, ly) => {
+		// UIGradient runs left to right at 0 degrees, along the element's own axes.
+		const t = Math.min(Math.max((lx * cos + ly * sin) / length + 0.5, 0), 1);
+		// Most gradients are the same all along a row or column.
+		if (t !== last) {
+			last = t;
+			// The engine multiplies the gradient into BackgroundColor3; a dark base stays dark whatever the sequence says.
+			const g = sampleColor(grad.colors, t);
+			color = [(g[0] * base[0]) / 255, (g[1] * base[1]) / 255, (g[2] * base[2]) / 255];
+			opacity = alpha * sampleAlpha(grad.alphas, t);
+		}
+		surface.blend(x, y, color[0], color[1], color[2], opacity);
+	});
 }
 
 function strokeBox(surface: Surface, node: UiNode, box: Box, s: number): void {
@@ -190,15 +214,8 @@ function strokeBox(surface: Surface, node: UiNode, box: Box, s: number): void {
 	if (alpha <= 0) return;
 	const color = rgb(stroke.color);
 	const clip = scaledClip(node.clip, s);
-	const area = bounds(surface, box, t + 1);
 	// UIStroke sits centred on the edge: half in, half out.
-	for (let y = area.top; y < area.bottom; y++) {
-		for (let x = area.left; x < area.right; x++) {
-			if (!inClip(clip, x, y)) continue;
-			const { d } = edgeDistance(box, x, y);
-			if (d > -t / 2 && d <= t / 2) surface.blend(x, y, color[0], color[1], color[2], alpha);
-		}
-	}
+	eachPixel(surface, box, clip, -t / 2, t / 2, (x, y) => surface.blend(x, y, color[0], color[1], color[2], alpha));
 }
 
 function wrapLines(text: string, scale: number, width: number, wrap: boolean): string[] {
@@ -308,7 +325,6 @@ function drawImage(surface: Surface, node: UiNode, box: Box, s: number): void {
 	if (alpha <= 0) return;
 	const tint = rgb(image.color);
 	const clip = scaledClip(node.clip, s);
-	const area = bounds(surface, box, 0);
 
 	const source = sourcePixels(image);
 	if (source) {
@@ -328,11 +344,15 @@ function drawImage(surface: Surface, node: UiNode, box: Box, s: number): void {
 		// reads the way the engine's mipmaps make it look, not as one sampled pixel.
 		const stepX = Math.max(1, Math.floor(pw / Math.max(tileW, 1)));
 		const stepY = Math.max(1, Math.floor(ph / Math.max(tileH, 1)));
-		for (let y = area.top; y < area.bottom; y++) {
-			for (let x = area.left; x < area.right; x++) {
-				if (!inClip(clip, x, y)) continue;
-				const { d, lx, ly } = edgeDistance(box, x, y);
-				if (d > 0) continue;
+		// A loop of its own, as `eachPixel` took a third longer here.
+		const { left, top, right, bottom } = visible(surface, box, clip, 0);
+		for (let y = top; y < bottom; y++) {
+			for (let x = left; x < right; x++) {
+				const dx = x + 0.5 - box.cx;
+				const dy = y + 0.5 - box.cy;
+				const lx = dx * box.cos + dy * box.sin;
+				const ly = -dx * box.sin + dy * box.cos;
+				if (edgeDistance(box, lx, ly) > 0) continue;
 				// Local coords run -half..half; map into the (possibly tiled) source image.
 				const u = lx + box.hw - offX;
 				const v = ly + box.hh - offY;
@@ -366,16 +386,11 @@ function drawImage(surface: Surface, node: UiNode, box: Box, s: number): void {
 	// An asset the server can't fetch: a tinted frame with a diagonal, so it reads as "image here".
 	// A tiled one is a texture overlay (scanlines, noise), so it gets the faint fill alone.
 	const overlay = image.tile !== undefined;
-	for (let y = area.top; y < area.bottom; y++) {
-		for (let x = area.left; x < area.right; x++) {
-			if (!inClip(clip, x, y)) continue;
-			const { d, lx, ly } = edgeDistance(box, x, y);
-			if (d > 0) continue;
-			const onEdge = !overlay && d > -1.5;
-			const onDiagonal = !overlay && Math.abs(lx / Math.max(box.hw, 1) - ly / Math.max(box.hh, 1)) < 0.08;
-			surface.blend(x, y, tint[0], tint[1], tint[2], onEdge || onDiagonal ? alpha * 0.8 : alpha * 0.12);
-		}
-	}
+	eachPixel(surface, box, clip, -Infinity, 0, (x, y, lx, ly, d) => {
+		const onEdge = !overlay && d > -1.5;
+		const onDiagonal = !overlay && Math.abs(lx / Math.max(box.hw, 1) - ly / Math.max(box.hh, 1)) < 0.08;
+		surface.blend(x, y, tint[0], tint[1], tint[2], onEdge || onDiagonal ? alpha * 0.8 : alpha * 0.12);
+	});
 }
 
 /** Uncovered viewport is drawn as a grey checker so a letterboxed or undersized GUI can't pass for a dark background. */

@@ -33,7 +33,7 @@ end
 
 -- The lines that changed, as "12: text". Where text was only taken away, that is the line it was in.
 local function changed(source: string, spans: { Edits.Span }): { string }
-	local lines = string.split(string.gsub(source, "\r\n", "\n"), "\n")
+	local lines = string.split(Edits.LineEnds(source, false), "\n")
 	local function lineAt(position: number): number
 		local _, before = string.gsub(string.sub(source, 1, position - 1), "\n", "")
 		return before + 1

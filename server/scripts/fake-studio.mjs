@@ -87,7 +87,7 @@ export async function withStudio(t) {
 		return Object.assign(served, { run: async (code) => textOf(await served.execute({ code })) });
 	};
 	const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "tart-places-")));
-	t.after(() => rmSync(folder, { recursive: true, force: true }));
+	t.after(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 	const place = (name, text = "place") => {
 		const file = join(folder, name);
 		writeFileSync(file, text);

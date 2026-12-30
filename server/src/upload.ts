@@ -1,6 +1,8 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { config, log } from "./config.js";
+import { StateFile } from "./own-files.js";
 
 /**
  * Publishes files as Roblox assets through Open Cloud: a PNG for a plugin that couldn't do it itself
@@ -22,7 +24,7 @@ export interface UploadRequest {
 	groupId?: number;
 }
 
-const KEY_PATH = join(config.stateDir, "roblox-api-key");
+export const KEY_PATH = join(config.stateDir, "roblox-api-key");
 
 export function apiKey(): string | undefined {
 	const key = process.env.ROBLOX_API_KEY?.trim() || (existsSync(KEY_PATH) ? readFileSync(KEY_PATH, "utf8").trim() : "");
@@ -67,7 +69,6 @@ export interface Patience {
 	sleep: (ms: number) => Promise<unknown>;
 }
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const FOR_A_TOOL: Patience = { polls: 30, maxPollMs: POLL_MS, retries: 0, sleep };
 export const FOR_A_SYNC: Patience = { polls: 60, maxPollMs: 10_000, retries: 5, sleep };
 
@@ -193,20 +194,11 @@ export async function uploadImage(png: Buffer, request: UploadRequest): Promise<
 	return id;
 }
 
-const ASSETS_PATH = join(config.stateDir, "images", "assets.json");
+const uploaded = new StateFile<Record<string, string>>("images/assets.json", {});
 
 /** Which PNG under ~/.tart/images became which asset id, so screenshot_ui can draw the real picture. */
-export function readAssets(): Record<string, string> {
-	try {
-		return JSON.parse(readFileSync(ASSETS_PATH, "utf8")) as Record<string, string>;
-	} catch {
-		return {};
-	}
-}
+export const readAssets = (): Record<string, string> => uploaded.read();
 
 export function rememberAsset(id: number, file: string): void {
-	const assets = readAssets();
-	assets[String(id)] = file;
-	mkdirSync(join(config.stateDir, "images"), { recursive: true });
-	writeFileSync(ASSETS_PATH, JSON.stringify(assets, null, "\t"));
+	uploaded.write({ ...uploaded.read(), [String(id)]: file });
 }

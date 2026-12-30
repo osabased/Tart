@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, unlinkSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { config } from "./config.js";
+import { replaceFile } from "./own-files.js";
 
 export const LIB_NAME_RE = /^[A-Z][A-Za-z0-9_]{0,31}$/;
 const MAX_LIBS_PER_PLACE = 32;
@@ -66,14 +67,11 @@ export class LibStore {
 		const dir = this.placeDir(placeId);
 		if (!existsSync(dir)) return;
 		try {
-			const metaPath = join(dir, "_meta.json");
 			let savedExports: Record<string, string[]> = {};
-			if (existsSync(metaPath)) {
-				try {
-					savedExports = JSON.parse(readFileSync(metaPath, "utf8")) as Record<string, string[]>;
-				} catch {
-					savedExports = {};
-				}
+			try {
+				savedExports = JSON.parse(readFileSync(join(dir, "_meta.json"), "utf8")) as Record<string, string[]>;
+			} catch {
+				// None were saved, or not whole.
 			}
 			for (const file of readdirSync(dir)) {
 				if (!file.endsWith(".luau")) continue;
@@ -93,13 +91,8 @@ export class LibStore {
 	}
 
 	private persistMeta(placeId: string, map: Map<string, StoredLib>): void {
-		const dir = this.placeDir(placeId);
-		mkdirSync(dir, { recursive: true });
-		const meta: Record<string, string[]> = {};
-		for (const [name, lib] of map) {
-			meta[name] = lib.exports;
-		}
-		writeFileSync(join(dir, "_meta.json"), JSON.stringify(meta, null, 2), "utf8");
+		const meta = Object.fromEntries([...map].map(([name, { exports }]) => [name, exports]));
+		replaceFile(join(this.placeDir(placeId), "_meta.json"), JSON.stringify(meta, null, 2));
 	}
 
 	set(placeId: string, name: string, source: string, exports: string[] = []): StoredLib & { dropped: string[] } {
@@ -122,9 +115,7 @@ export class LibStore {
 		map.delete(name);
 		map.set(name, entry);
 
-		const dir = this.placeDir(placeId);
-		mkdirSync(dir, { recursive: true });
-		writeFileSync(join(dir, `${name}.luau`), source, "utf8");
+		replaceFile(join(this.placeDir(placeId), `${name}.luau`), source);
 
 		const dropped = this.evictIfNeeded(placeId, map, name);
 		this.persistMeta(placeId, map);
@@ -223,13 +214,7 @@ export class LibStore {
 	private evictIfNeeded(placeId: string, map: Map<string, StoredLib>, protectName: string): string[] {
 		const dropped: string[] = [];
 		while (map.size > this.maxLibsPerPlace || this.totalBytes(map) > this.maxBytesPerPlace) {
-			let victim: string | undefined;
-			for (const name of map.keys()) {
-				if (name !== protectName) {
-					victim = name;
-					break;
-				}
-			}
+			const victim = [...map.keys()].find((name) => name !== protectName);
 			if (!victim) break;
 			map.delete(victim);
 			this.removeFile(placeId, victim);

@@ -13,7 +13,7 @@ import { SessionRegistry } from "./bridge/registry.js";
 import { restartOnNewBuild, waitForTurn, waitsItsTurn } from "./bridge/handover.js";
 import { startBridge } from "./bridge/server.js";
 import { TartCloseCode } from "./protocol.js";
-import { localService, startMcp, type ToolService } from "./mcp.js";
+import { localService, type ToolService } from "./mcp.js";
 import { connectProxy, stopBridge } from "./proxy.js";
 import { isApplyingServerUpdate } from "./server-update.js";
 import { nextCallId } from "./bridge/calls.js";
@@ -195,6 +195,8 @@ async function main(): Promise<void> {
 		return;
 	}
 
+	// Loaded here, as the bridge has no use for the MCP library, which takes most of its start.
+	const stdio = import("./mcp-stdio.js");
 	loadOrCreateToken();
 
 	const manifest = new Manifest();
@@ -212,6 +214,7 @@ async function main(): Promise<void> {
 		if (project) bridge.call("sync", { ...project, unasked: true }, undefined, undefined, { id: nextCallId(), again: false, process: process.pid }).catch((err: Error) => log("couldn't have this project synced by itself:", err.message));
 		return bridge;
 	});
+	const { startMcp } = await stdio;
 	await startMcp(link, refreshed());
 	log(`token at ${config.tokenPath}${config.listOfflineTools ? `, cached tools at ${config.manifestPath}` : ""}`);
 

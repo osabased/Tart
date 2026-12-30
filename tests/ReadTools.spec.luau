@@ -57,6 +57,12 @@ local function loadTool(name: string, place: any, modules: { [string]: any }?): 
 	stubs.Bridge = stubs.Bridge or {}
 	stubs.Path = {
 		Names = function(instance: any): any return string.split(instance:GetFullName(), ".") end,
+		ResolveRoot = function(path: string?): any
+			return if path == nil or path == "" then place.game else place.game:FindFirstChild(path, true)
+		end,
+		Describe = function(root: any): string
+			return if root == place.game then "the place" else root:GetFullName()
+		end,
 		Resolve = function(path: string): any
 			return place.game:FindFirstChild(path, true)
 		end,

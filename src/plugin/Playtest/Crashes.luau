@@ -15,6 +15,7 @@ local Buffer = require(script.Parent.Parent.Log.Buffer)
 local Loans = require(script.Parent.Loans)
 local Locals = require(script.Parent.Locals)
 local Path = require(script.Parent.Parent.Path)
+local Source = require(script.Parent.Parent.Exec.Source)
 
 -- One that fails every frame stops every frame, and the frame after a stop tells the game that no time has passed.
 local MAX_ERRORS = 5
@@ -42,10 +43,8 @@ local function codeOf(frame: Locals.Frame): string?
 	if frame.ScriptPath == "" or string.find(frame.ScriptPath, "^PluginDebugService") then return nil end
 	local instance: any = Path.Resolve(frame.ScriptPath)
 	if not instance or not instance:IsA("LuaSourceContainer") then return nil end
-	local isReadable, source = pcall(function(): string
-		return instance.Source
-	end)
-	return if isReadable then string.split(source, "\n")[frame.Line] or "" else ""
+	local source = Source.Read(instance)
+	return if source then string.split(source, "\n")[frame.Line] or "" else ""
 end
 
 local function read(stop: Stop)

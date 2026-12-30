@@ -10,6 +10,7 @@
 local Arguments = require(script.Parent.Parent.Exec.Arguments)
 local Bridge = require(script.Parent.Parent.Bridge)
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
+local Edits = require(script.Parent.Parent.Exec.Edits)
 local Path = require(script.Parent.Parent.Path)
 local Replacement = require(script.Parent.Parent.Playtest.Replacement)
 local Reply = require(script.Parent.Parent.Exec.Reply)
@@ -60,17 +61,13 @@ Tool.Definition = {
 	timeoutMs = 240000,
 }
 
-local function normalise(source: string): string
-	return (source:gsub("\r\n", "\n"):gsub("%s+$", ""))
-end
-
 -- Rojo pushes disk changes into Studio on its own clock; this is the only way to know it did.
 local function waitForSync(instance: Instance, wanted: string): boolean
-	local target = normalise(wanted)
+	local target = Edits.Normalise(wanted)
 	local deadline = Deadline.Within(Scope.Deadline(), SYNC_TIMEOUT)
 	repeat
 		local current = Swap.ReadSource(instance)
-		if current and normalise(current) == target then
+		if current and Edits.Normalise(current) == target then
 			return true
 		end
 		task.wait(0.5)
@@ -151,8 +148,8 @@ function Tool.Run(arguments: { script: string?, source: string?, edits: { any }?
 				before
 			),
 		}, 30)
-		if not placed or refusal.isError then
-			local reason = if placed then refusal.content[1].text else tostring(refusal)
+		local reason = Reply.Problem(placed, refusal)
+		if reason then
 			return revert(`the playtest couldn't be given the previous version: {reason}`)
 		end
 		local reached, result = Bridge.Invoke("run_luau", {
@@ -164,9 +161,8 @@ function Tool.Run(arguments: { script: string?, source: string?, edits: { any }?
 		if not reached then
 			return revert(`the check couldn't run: {tostring(result)}`)
 		end
-		local body = table.concat(Reply.Texts(result))
-		if result.isError or not string.match(body, "^returned: true") then
-			return revert(`the check didn't pass:\n{body}`)
+		if not Reply.IsTrue(result) then
+			return revert(`the check didn't pass:\n{table.concat(Reply.Texts(result))}`)
 		end
 		table.insert(lines, "check passed")
 	end
@@ -174,13 +170,13 @@ function Tool.Run(arguments: { script: string?, source: string?, edits: { any }?
 	local reached, logs = Bridge.Invoke("get_logs", { context = "server", severity = "error", sinceSeconds = math.ceil(os.clock() - (restartedAt :: number)) + 1 }, 10)
 	if not reached then return revert(`the server's log couldn't be read: {tostring(logs)}`) end
 	local errorText = table.concat(Reply.Texts(logs))
-	if errorText ~= "" and not string.find(errorText, "^no log lines") then
+	local isQuiet, gone = Reply.IsNoLines(errorText)
+	if errorText ~= "" and not isQuiet then
 		return revert(`the server logged errors after the restart:\n{errorText}`)
 	end
 
 	if Deadline.Cancelled(Scope.Deadline()) then return revert("the call was cancelled") end
 
-	local gone = string.match(errorText, "^no log lines matched; (%d+) older lines")
 	table.insert(lines, `no server errors {if gone then `in the lines still held; {gone} earlier ones are lost` else "since the restart"}`)
 	keepApplied()
 	return Reply.Text(table.concat(lines, "\n"))

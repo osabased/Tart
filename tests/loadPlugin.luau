@@ -11,9 +11,13 @@ local task = require("@lune/task")
 local SHARED: { [string]: any } = {
 	Arguments = require("../src/plugin/Exec/Arguments"),
 	Fnv = require("../src/plugin/Lib/Fnv"),
+	Edits = require("../src/plugin/Exec/Edits"),
+	Names = require("../src/plugin/Exec/Names"),
 	PeerFrames = require("../src/plugin/Bridge/PeerFrames"),
+	Percentile = require("../src/plugin/Lib/Percentile"),
 	Reply = require("../src/plugin/Exec/Reply"),
 	Serialize = require("../src/plugin/Exec/Serialize"),
+	Source = require("../src/plugin/Exec/Source"),
 }
 
 local NO_STEPS = {

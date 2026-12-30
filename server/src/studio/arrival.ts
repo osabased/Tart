@@ -1,5 +1,6 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import { watchLog } from "./log.js";
-import { NotOpenedError, isAlive, isInstaller, isStudio, isWindowOf, listProcesses, openInStudio, sleep, type Started, type StudioProcess } from "./processes.js";
+import { NotOpenedError, isAlive, isInstaller, isStudio, isWindowOf, listProcesses, openInStudio, type Started, type StudioProcess } from "./processes.js";
 
 const LOOK_EVERY_MS = 1_000;
 const UPDATED_WITHIN_MS = 180_000;

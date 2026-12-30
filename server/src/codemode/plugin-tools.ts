@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { joinToolName, splitToolName } from "../bridge/windows.js";
 import { config } from "../config.js";
 import { extendPlaytestTool } from "../playtest-run.js";
 import type { ToolDefinition } from "../protocol.js";
@@ -10,8 +11,9 @@ const SNAPSHOT = new URL("../../plugin-tools.json", import.meta.url);
 /** What this server adds to the tools a plugin has. The snapshot and the live list both pass through here, so they can't disagree. */
 export function withServerTools(tools: readonly Tool[]): Tool[] {
 	return tools.flatMap((tool): Tool[] => {
-		if (/(^|__)playtest$/.test(tool.name)) return [extendPlaytestTool(tool)];
-		return /(^|__)run_luau$/.test(tool.name) ? [queryTool(tool.name.replace(/run_luau$/, "query")), tool] : [tool];
+		const { prefix, base } = splitToolName(tool.name);
+		if (base === "playtest") return [extendPlaytestTool(tool)];
+		return base === "run_luau" ? [queryTool(joinToolName(prefix, "query")), tool] : [tool];
 	});
 }
 

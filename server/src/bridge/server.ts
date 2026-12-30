@@ -19,15 +19,14 @@ import {
 	type ToolsChangedParams,
 } from "../protocol.js";
 import { refusal, runPostProcess, settle } from "../postprocess.js";
-import { isNames, isSameText, rojoMap, type ScriptHash } from "../rojo.js";
-import { readLedger, writeLedger } from "../ledger.js";
-import { readFileSync, writeFileSync } from "node:fs";
+import { driftOf, writeSource } from "../rojo.js";
+import { changeLedger, readLedger } from "../ledger.js";
 import { whenReady } from "./ready.js";
 import { callWithLibs } from "../lib-ship.js";
 import { LinkedPeers, LinkedSocket, mayOpen, openedAt, type LinkedHello } from "./links.js";
 import { CARRY } from "./peer-frames.js";
 import { PartJoiner, sendInFrames } from "./parts.js";
-import { routeFor, ownerOf } from "./routing.js";
+import { routeFor } from "./routing.js";
 import { whileTelling } from "../progress.js";
 import { WAITING_FOR_ITS_TURN, oneStart } from "../studio/starts.js";
 import { borrowed, studioSettings } from "../studio-settings.js";
@@ -122,8 +121,9 @@ function attach(socket: WebSocket, origin: HttpRequest | LinkedSocket, registry:
 		}
 		// Every window and session shares this process, so what goes wrong with one message ends with that message.
 		receive(msg).catch((err: Error) => {
-			log(`a message failed: ${err.stack}`);
-			replyError(socket, msg, TartErrorCode.InternalError, err.message);
+			const isRefusal = err instanceof TartError;
+			if (!isRefusal) log(`a message failed: ${err.stack}`);
+			replyError(socket, msg, isRefusal ? err.code : TartErrorCode.InternalError, err.message);
 		});
 	});
 
@@ -168,10 +168,7 @@ function attach(socket: WebSocket, origin: HttpRequest | LinkedSocket, registry:
 			return;
 		}
 
-		if (who === "updates") {
-			replyError(socket, msg, TartErrorCode.UnsupportedVersion, "a plugin of another version can only update");
-			return;
-		}
+		if (who === "updates") throw new TartError(TartErrorCode.UnsupportedVersion, "a plugin of another version can only update");
 
 		const session = who;
 		if (isResponse(msg)) {
@@ -232,10 +229,7 @@ function attach(socket: WebSocket, origin: HttpRequest | LinkedSocket, registry:
 
 		if (msg.method === "post/process") {
 			const directive = (msg as JsonRpcRequest).params as Record<string, unknown> | undefined;
-			if (!directive || typeof directive !== "object") {
-				replyError(socket, msg, TartErrorCode.InvalidParams, "post/process needs a directive");
-				return;
-			}
+			if (!directive || typeof directive !== "object") throw new TartError(TartErrorCode.InvalidParams, "post/process needs a directive");
 			const refused = refusal(directive, session.role === "plugin");
 			if (refused) replyError(socket, msg, TartErrorCode.InvalidRequest, refused);
 			else replyOk(socket, msg, { outcome: await runPostProcess(directive, { call: session.outermost((msg as JsonRpcRequest).call), player: session.player, process: () => processOf(session.own) }) });
@@ -248,78 +242,19 @@ function attach(socket: WebSocket, origin: HttpRequest | LinkedSocket, registry:
 			return;
 		}
 
-		if (msg.method === "source/drift") {
-			const map = rojoMap(session.originOf((msg as JsonRpcRequest).call).project);
-			if (typeof map === "string") {
-				replyError(socket, msg, TartErrorCode.InvalidRequest, map);
-				return;
-			}
-			const asked = (msg.params ?? {}) as { scripts?: ScriptHash[]; root?: unknown };
-			const scripts = (asked.scripts ?? []).filter(
-				(entry) => isNames(entry?.path) && typeof entry?.hash === "number",
-			);
-			replyOk(socket, msg, { projectPath: map.projectPath, ...map.compare(scripts, isNames(asked.root) ? asked.root : []) });
-			return;
-		}
-
-		if (msg.method === "source/write") {
-			// Writes a script's file on disk -- the one Rojo syncs it from -- so an applied fix lands
-			// in the repo, not just in Studio. Refuses anything Rojo doesn't manage: that file is
-			// someone else's, and Studio is the only copy anyway.
-			const map = rojoMap(session.originOf((msg as JsonRpcRequest).call).project);
-			if (typeof map === "string") {
-				replyError(socket, msg, TartErrorCode.InvalidRequest, map);
-				return;
-			}
-			const params = (msg.params ?? {}) as { path?: unknown; className?: unknown; source?: unknown; base?: unknown; isRestore?: unknown };
-			if (!isNames(params.path) || typeof params.className !== "string" || typeof params.source !== "string") {
-				replyError(socket, msg, TartErrorCode.InvalidParams, "source/write needs path, className and source");
-				return;
-			}
-			const file = map.fileFor(params.path, params.className);
-			if (!file) {
-				replyError(socket, msg, TartErrorCode.InvalidRequest, `Rojo has no file for ${params.path.join(".")}; it only exists in Studio`);
-				return;
-			}
-			const previous = readFileSync(file, "utf8");
-			if (typeof params.base === "string" && !isSameText(previous, params.base) && !isSameText(previous, params.source)) {
-				const why = params.isRestore === true ? "was edited meanwhile, which that would undo" : "isn't what Studio has, so edits to Studio's copy would undo what differs. Sync it with Rojo first";
-				replyError(socket, msg, TartErrorCode.InvalidRequest, `${file} ${why}`);
-				return;
-			}
-			writeFileSync(file, params.source);
-			log(`wrote ${file}`);
-			replyOk(socket, msg, { file, previous });
+		if (msg.method === "source/drift" || msg.method === "source/write") {
+			const { project } = session.originOf((msg as JsonRpcRequest).call);
+			replyOk(socket, msg, { ...(msg.method === "source/drift" ? driftOf : writeSource)(project, msg.params ?? {}) });
 			return;
 		}
 
 		if (msg.method === "ledger/read" || msg.method === "ledger/write") {
-			const owner = ownerOf(session, (id) => registry.get(id));
-			const placeId = owner?.placeId ?? session.placeId;
-			const params = (msg.params ?? {}) as { key?: unknown; entry?: unknown };
-			if (msg.method === "ledger/read") {
-				replyOk(socket, msg, { placeId, entries: readLedger(placeId) });
-				return;
-			}
-			if (typeof params.key !== "string") {
-				replyError(socket, msg, TartErrorCode.InvalidParams, "ledger/write needs a key");
-				return;
-			}
-			// Luau can't put a JSON null in a table, so "no entry" is the delete.
-			const entry = params.entry;
-			const record = entry && typeof entry === "object" ? (entry as Record<string, unknown>) : null;
-			if (entry !== null && entry !== undefined && record === null) {
-				replyError(socket, msg, TartErrorCode.InvalidParams, "ledger/write entry must be an object, or absent to clear");
-				return;
-			}
-			replyOk(socket, msg, { placeId, ...writeLedger(placeId, params.key, record) });
+			const { placeId } = registry.ownerOf(session) ?? session;
+			replyOk(socket, msg, { placeId, ...(msg.method === "ledger/read" ? { entries: readLedger(placeId) } : changeLedger(placeId, msg.params ?? {})) });
 			return;
 		}
 
-		if (msg.method === "session/hello") {
-			replyError(socket, msg, TartErrorCode.InvalidRequest, "already handshaken");
-			return;
-		}
+		if (msg.method === "session/hello") throw new TartError(TartErrorCode.InvalidRequest, "already handshaken");
 
 		replyError(socket, msg, TartErrorCode.MethodNotFound, `unknown method "${msg.method}"`);
 	};
@@ -460,10 +395,7 @@ async function handleUpdates(socket: WebSocket, msg: IncomingMessage): Promise<v
 	}
 	const [name, apply] = APPLY.get(method)!;
 	const offered = params?.[name];
-	if (typeof offered !== "string") {
-		replyError(socket, msg, TartErrorCode.InvalidParams, `${method} needs the offered ${name}`);
-		return;
-	}
+	if (typeof offered !== "string") throw new TartError(TartErrorCode.InvalidParams, `${method} needs the offered ${name}`);
 	try {
 		replyOk(socket, msg, await apply(offered));
 	} catch (err) {
@@ -583,10 +515,7 @@ async function startTest(socket: WebSocket, window: Session, asked: unknown, { p
 /** The edit session starting, asking about, or reporting the end of its window's playtest — see bridge/playtest.ts. */
 async function handleTest(socket: WebSocket, msg: IncomingMessage, window: Session, registry: SessionRegistry): Promise<void> {
 	const { id: asked, method, params, call } = msg as JsonRpcRequest<{ id?: unknown; test?: string; reason?: unknown; players?: unknown; variables?: unknown; clients?: unknown; named?: unknown; name?: unknown; was?: unknown; remainingMs?: unknown }>;
-	if (window.role !== "plugin") {
-		replyError(socket, msg, TartErrorCode.InvalidRequest, "only the edit session runs playtests");
-		return;
-	}
+	if (window.role !== "plugin") throw new TartError(TartErrorCode.InvalidRequest, "only the edit session runs playtests");
 	const { tests } = window;
 	const about = () => (method === "test/start" ? tests.current : tests.about(params?.test));
 	// Asked in the moment between a test ending and the last of it being gone, the answer is a moment away.
@@ -620,10 +549,7 @@ async function handleTest(socket: WebSocket, msg: IncomingMessage, window: Sessi
 			replyOk(socket, msg, { running: tests.describe(test), id: test?.id });
 			return;
 		case "test/await":
-			if (typeof params?.clients !== "number") {
-				replyError(socket, msg, TartErrorCode.InvalidParams, "test/await needs clients");
-				return;
-			}
+			if (typeof params?.clients !== "number") throw new TartError(TartErrorCode.InvalidParams, "test/await needs clients");
 			if (!test?.live) {
 				replyOk(socket, msg, { connected: false, reason: test?.ended ?? (params.test === undefined ? "no playtest is running" : "the playtest ended") });
 				return;
@@ -681,11 +607,8 @@ function handleContext(
 	caller: Session,
 	registry: SessionRegistry,
 ): void {
-	const owner = ownerOf(caller, (id) => registry.get(id));
-	if (!owner) {
-		replyError(socket, msg, TartErrorCode.NoSession, "no edit session holding a context");
-		return;
-	}
+	const owner = registry.ownerOf(caller);
+	if (!owner) throw new TartError(TartErrorCode.NoSession, "no edit session holding a context");
 
 	const params = ((msg as JsonRpcRequest).params ?? {}) as {
 		key?: string;
@@ -700,10 +623,7 @@ function handleContext(
 
 	switch ((msg as JsonRpcRequest).method) {
 		case "ctx/set":
-			if (typeof params.key !== "string") {
-				replyError(socket, msg, TartErrorCode.InvalidParams, "ctx/set needs a key");
-				return;
-			}
+			if (typeof params.key !== "string") throw new TartError(TartErrorCode.InvalidParams, "ctx/set needs a key");
 			const { key, was, from = caller.role } = params;
 			const { seq, value, merged } =
 				was === undefined ? { seq: context.set(key, params.value, from), value: params.value, merged: false } : context.change(key, was, params.value, from);
@@ -716,10 +636,7 @@ function handleContext(
 			replyOk(socket, msg);
 			return;
 		case "ctx/meet":
-			if (typeof params.who !== "string" || typeof params.of !== "number") {
-				replyError(socket, msg, TartErrorCode.InvalidParams, "ctx/meet needs who and of");
-				return;
-			}
+			if (typeof params.who !== "string" || typeof params.of !== "number") throw new TartError(TartErrorCode.InvalidParams, "ctx/meet needs who and of");
 			context.meet(params.who, params.of, () => replyOk(socket, msg));
 			return;
 		case "ctx/clear":
@@ -750,38 +667,23 @@ async function invokeTool(
 ): Promise<void> {
 	const params = (msg.params ?? {}) as { name?: string; arguments?: unknown; depth?: number; test?: unknown; remainingMs?: number; fromGame?: unknown };
 	const depth = typeof params.depth === "number" ? params.depth : 0;
-	if (depth >= MAX_INVOKE_DEPTH) {
-		replyError(socket, msg, TartErrorCode.InvalidRequest, `tools are ${depth} deep — this is a loop`);
-		return;
-	}
+	if (depth >= MAX_INVOKE_DEPTH) throw new TartError(TartErrorCode.InvalidRequest, `tools are ${depth} deep — this is a loop`);
 
-	const owner = ownerOf(caller, (id) => registry.get(id));
-	if (!owner) {
-		replyError(socket, msg, TartErrorCode.NoSession, "this session has no edit session to resolve tools against");
-		return;
-	}
-	if (typeof params.name !== "string" || !owner.getTool(params.name)) {
-		replyError(socket, msg, TartErrorCode.InvalidParams, `no tool named "${String(params.name)}"`);
-		return;
-	}
+	const owner = registry.ownerOf(caller);
+	if (!owner) throw new TartError(TartErrorCode.NoSession, "this session has no edit session to resolve tools against");
+	if (typeof params.name !== "string" || !owner.getTool(params.name)) throw new TartError(TartErrorCode.InvalidParams, `no tool named "${String(params.name)}"`);
 
 	const { name } = params;
 	const asked = (params.arguments ?? {}) as Record<string, unknown>;
 	const args = params.fromGame === true ? withoutInternals(asked) : asked;
 	if (params.fromGame === true && !gameMayCall(owner.getTool(name)!, args)) {
-		replyError(
-			socket,
-			msg,
+		throw new TartError(
 			TartErrorCode.InvalidRequest,
 			`code in the running game's VM can't call ${name}${name === "run_luau" ? " in Studio's edit session or in a plugin's VM" : ""}, because the game's own scripts run there too. ` +
 				"Call it from a plugin context, or return a value and act on it there",
 		);
-		return;
 	}
-	if (name === "upload_image" && (args.apiKey !== undefined || caller.role !== "plugin")) {
-		replyError(socket, msg, TartErrorCode.InvalidRequest, "Luau can't set the API key, and only the edit session can upload; call upload_image itself");
-		return;
-	}
+	if (name === "upload_image" && (args.apiKey !== undefined || caller.role !== "plugin")) throw new TartError(TartErrorCode.InvalidRequest, "Luau can't set the API key, and only the edit session can upload; call upload_image itself");
 	// What runs inside a playtest means that one, and a call of the edit session says which it is about.
 	const about = caller.link?.test.id ?? (typeof params.test === "string" ? params.test : undefined);
 	const from: AskedCall = { ...caller.originOf(msg.call), id: nextCallId(), again: false, outer: msg.call === undefined ? undefined : caller.outermost(msg.call) };
@@ -850,10 +752,7 @@ function attachProxy(socket: WebSocket, service: ToolService): void {
 
 /** Only the detached bridge can stop on request. One that lives inside a session ends with that session. */
 function handleStop(socket: WebSocket, msg: IncomingMessage, registry: SessionRegistry): void {
-	if (registry.listenerCount("stop") === 0) {
-		replyError(socket, msg, TartErrorCode.InvalidRequest, "the bridge runs inside an agent's session; close that session");
-		return;
-	}
+	if (registry.listenerCount("stop") === 0) throw new TartError(TartErrorCode.InvalidRequest, "the bridge runs inside an agent's session; close that session");
 	registry.emit("stop", socket);
 }
 

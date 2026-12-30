@@ -7,6 +7,7 @@ local Bridge = require(script.Parent.Parent.Bridge)
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
 local Device = require(script.Parent.Parent.Capture.Device)
 local Loans = require(script.Parent.Loans)
+local Reply = require(script.Parent.Parent.Exec.Reply)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 
 export type Wanted = { lag: number?, device: string? }
@@ -53,8 +54,7 @@ local function setInClients(players: number, wanted: Wanted): string?
 	local all = Deadline.Gate()
 	for player = 1, players do
 		task.spawn(function()
-			local reached, result = Bridge.Invoke("peer", { action = "conditions", context = "client", player = player, lag = wanted.lag, device = wanted.device })
-			if not reached or result.isError then problem = if reached then result.content[1].text else tostring(result) end
+			problem = Reply.Problem(Bridge.Invoke("peer", { action = "conditions", context = "client", player = player, lag = wanted.lag, device = wanted.device })) or problem
 			left -= 1
 			if left == 0 then all.Open() end
 		end)

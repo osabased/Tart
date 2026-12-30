@@ -6,6 +6,7 @@
 -- Each load has its own thread: a caller that gives up mustn't leave a library half loaded for the next.
 
 local Deadline = require(script.Parent.Deadline)
+local Names = require(script.Parent.Names)
 local Scope = require(script.Parent.Scope)
 
 local LibCache = {}
@@ -47,11 +48,7 @@ export type Cache = {
 function LibCache.Mentioned(code: string, sources: { [string]: string }): { string }
 	local ordered: { string } = {}
 	local visited: { [string]: boolean } = {}
-	local names: { string } = {}
-	for name: string in sources do
-		table.insert(names, name)
-	end
-	table.sort(names)
+	local names: { string } = Names.Sorted(sources)
 
 	local function visit(text: string)
 		for _, name: string in names do
@@ -206,12 +203,7 @@ function LibCache.new(load: (name: string, payload: any) -> any, describe: (prob
 			error(`tart.lib.{tostring(name)} can't be assigned; save a library with tart.define`, 2)
 		end,
 		__iter = function(): (any, any)
-			local names: { string } = {}
-			for name: string in entries do
-				table.insert(names, name)
-			end
-			table.sort(names)
-			return nextLib, names
+			return nextLib, Names.Sorted(entries)
 		end,
 	})
 

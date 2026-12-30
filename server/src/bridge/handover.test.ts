@@ -5,8 +5,8 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { sleep } from "../studio/processes.js";
 import { restartOnNewBuild, waitsItsTurn } from "./handover.js";
 
 const unused = () => assert.fail("not for this build");

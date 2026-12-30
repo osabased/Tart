@@ -3,6 +3,8 @@
 -- What run_timeline says at the end: what the events returned, the shared values and the output. `passed` is nil when
 -- nothing judged the run. A failing one adds the order things were written in, which only matters when something went wrong.
 
+local Names = require(script.Parent.Parent.Exec.Names)
+
 local Report = {}
 
 type Write = { at: number, from: string, key: string }
@@ -55,11 +57,7 @@ function Report.Render(outcome: Outcome, render: (value: any) -> string): string
 		table.insert(lines, `  {answer.name} = {render(answer.value)}`)
 	end
 
-	local keys: { string } = {}
-	for key in snapshot.values do
-		table.insert(keys, key)
-	end
-	table.sort(keys)
+	local keys: { string } = Names.Sorted(snapshot.values)
 	if #keys > 0 then
 		table.insert(lines, "ctx:")
 	end

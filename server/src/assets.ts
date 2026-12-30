@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, mkdirSync, openAsBlob, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, extname, join, relative, resolve, sep } from "node:path";
 import { config } from "./config.js";
 import { pictureSize } from "./image.js";
-import { replaceFile } from "./own-files.js";
-import { apiKey, awaitAsset, createAsset, FOR_A_SYNC, Refused, Unfinished, UnknownOutcome, type Operation, type Owner, type Upload } from "./upload.js";
+import { isInside, replaceFile } from "./own-files.js";
+import { apiKey, awaitAsset, createAsset, FOR_A_SYNC, KEY_PATH, Refused, Unfinished, UnknownOutcome, type Operation, type Owner, type Upload } from "./upload.js";
 
 /**
  * Uploads what a game keeps in its assets folder, and writes the Luau module that its code reads the ids from. A lock file
@@ -79,11 +79,6 @@ function readJson(path: string): Record<string, unknown> {
 	if (!isObject(value)) throw new Error(`${path} should hold an object.`);
 	return value;
 }
-
-const isInside = (folder: string, path: string) => {
-	const from = relative(folder, path);
-	return from !== "" && from !== ".." && !from.startsWith(`..${sep}`) && !isAbsolute(from);
-};
 
 /** Also refuses a path that a link inside the game takes out of it. */
 function pathInside(folder: string, name: "input" | "output", asked: unknown): string {
@@ -352,7 +347,7 @@ export async function syncAssets(asked: string, { check = false, say = () => {},
 	const key = toUpload.length > 0 ? apiKey() : undefined;
 	if (toUpload.length > 0) {
 		if (!owner) throw new Error(`Nothing was uploaded: there is no owner for the assets. Put "creator": { "userId": 123 } or { "groupId": 123 } in ${join(folder, CONFIG)}, with your own id.`);
-		if (!key) throw new Error(`Nothing was uploaded: there is no Open Cloud key. Make one at https://create.roblox.com/dashboard/credentials that can read and write assets, and put it in ROBLOX_API_KEY or ${join(config.stateDir, "roblox-api-key")}.`);
+		if (!key) throw new Error(`Nothing was uploaded: there is no Open Cloud key. Make one at https://create.roblox.com/dashboard/credentials that can read and write assets, and put it in ROBLOX_API_KEY or ${KEY_PATH}.`);
 		const video = toUpload.find(({ key }) => typeOf(key) === "Video");
 		// https://create.roblox.com/docs/ui/video-frames
 		if (video && videoPrice === undefined) throw new Error(`Nothing was uploaded: ${video.key} is a video, and Roblox takes 2,000 Robux for each. If you want to pay that, put "videoPrice": 2000 in ${join(folder, CONFIG)}.`);

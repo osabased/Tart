@@ -6,6 +6,8 @@
 -- Strokes, corners, gradients and shadows mostly come from rules as `::` phantoms, which aren't children but which
 -- GetStyled reads by their selector.
 
+local Arguments = require(script.Parent.Parent.Exec.Arguments)
+local percentile = require(script.Parent.Parent.Lib.Percentile)
 local Styled = require(script.Parent.Parent.Capture.Styled)
 local Reply = require(script.Parent.Parent.Exec.Reply)
 local Style = require(script.Parent.Parent.Lib.Style)
@@ -55,17 +57,8 @@ Tool.Definition = {
 				description = "Overrides by check name, e.g. {\"flatShare\":0.8}.",
 				additionalProperties = { type = "number" },
 			},
-			context = {
-				type = "string",
-				description = "Which DataModel. Defaults to plugin.",
-				enum = { "plugin", "server", "client" },
-			},
-			player = {
-				type = "integer",
-				description = "Which test client, 1-based. Only meaningful with context client.",
-				minimum = 1,
-				maximum = 8,
-			},
+			context = Arguments.context,
+			player = Arguments.player,
 		},
 	},
 	tags = { title = "Audit UI", readOnly = true },
@@ -207,7 +200,7 @@ local function audit(root: Instance, limits: { [string]: number }): ({ Check }, 
 		table.insert(textSizes, size)
 	end
 	table.sort(textSizes)
-	local medianTextSize = textSizes[math.max(1, math.ceil(#textSizes / 2))] or 0
+	local medianTextSize = percentile(textSizes, 0.5)
 
 	local heavy: { GuiObject } = {}
 	local heavySmall: { GuiObject } = {}

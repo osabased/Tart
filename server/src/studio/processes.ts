@@ -3,6 +3,7 @@
 import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import type { Connection } from "../bridge/session.js";
 
@@ -31,8 +32,6 @@ export interface StudioProcess extends Started {
 	title: string;
 	command: string;
 }
-
-export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function isAlive(id: number): boolean {
 	try {

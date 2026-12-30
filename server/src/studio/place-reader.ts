@@ -84,15 +84,12 @@ class Reader {
 type Column = (from: Reader, count: number) => Buffer[];
 const each = (read: (from: Reader) => Buffer): Column => (from, count) => Array.from({ length: count }, () => read(from));
 const plain = (width: number): Column => each((from) => from.take(width));
-/** Several spread columns of one value, side by side. */
-const columns = (many: number, width = 4): Column => (from, count) => {
-	const all = Array.from({ length: many }, () => from.spread(count, width));
-	return Array.from({ length: count }, (_, index) => Buffer.concat(all.map((column) => column[index]!)));
-};
 const joined = (...parts: Column[]): Column => (from, count) => {
 	const all = parts.map((read) => read(from, count));
 	return Array.from({ length: count }, (_, index) => Buffer.concat(all.map((column) => column[index]!)));
 };
+/** Several spread columns of one value, side by side. */
+const columns = (many: number, width = 4): Column => joined(...Array.from({ length: many }, (): Column => (from, count) => from.spread(count, width)));
 const listOf = (width: number): Column => each((from) => {
 	const start = from.at;
 	from.take(from.size() * width);

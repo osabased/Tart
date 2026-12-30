@@ -7,6 +7,7 @@ local Deadline = require(script.Parent.Deadline)
 local Failure = require(script.Parent.Failure)
 local Inject = require(script.Parent.Inject)
 local LibCache = require(script.Parent.LibCache)
+local Reply = require(script.Parent.Reply)
 
 export type LibPayload = {
 	hash: string,
@@ -73,7 +74,7 @@ end
 function Libs.Answer(arguments: Shipped, run: () -> any): any
 	Libs.Sync(arguments._libs, arguments._libsDeleted)
 	local ok: boolean, result: any = pcall(run)
-	if not ok then result = { content = { { type = "text", text = Failure.Text(result) } }, isError = true } end
+	if not ok then result = Reply.Fail(Failure.Text(result)) end
 	if arguments._libs or arguments._libsDeleted then result.libsSynced = true end
 	return result
 end

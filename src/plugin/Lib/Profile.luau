@@ -25,6 +25,7 @@ local GameVm = require(script.Parent.Parent.Exec.GameVm)
 local Sampler = require(script.Parent.Sampler)
 local Samples = require(script.Parent.Samples)
 local Scope = require(script.Parent.Parent.Exec.Scope)
+local percentile = require(script.Parent.Percentile)
 local Snippet = require(script.Parent.Parent.Exec.Snippet)
 
 local Profile = {}
@@ -267,13 +268,6 @@ function Profile.Session(buf: buffer?): (any?, string?)
 		return nil, "LibMP couldn't open the capture"
 	end
 	return session, nil
-end
-
-local function percentile(sorted: { number }, fraction: number): number
-	if #sorted == 0 then
-		return 0
-	end
-	return sorted[math.clamp(math.ceil(fraction * #sorted), 1, #sorted)]
 end
 
 -- Walks every CPU thread's log frame by frame and attributes each scope's time to the frame it ran

@@ -6,10 +6,11 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statS
 import { get } from "node:http";
 import { createServer } from "node:net";
 import { basename, dirname, join, resolve } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { config, log } from "../config.js";
 import { StateFile } from "../own-files.js";
 import { nameOf, readProject } from "./place-files.js";
-import { START, isAlive, isSame, isStudio, listProcesses, pathKey, powershell, processesConnectedTo, quoted, readStarted, samePath, sleep, startedAt, type Started } from "./processes.js";
+import { START, isAlive, isSame, isStudio, listProcesses, pathKey, powershell, processesConnectedTo, quoted, readStarted, samePath, startedAt, type Started } from "./processes.js";
 
 const ROGEN = "default.rogen.json";
 const ROJO = "default.project.json";

@@ -14,6 +14,7 @@ local InvokePoints = require(script.Parent.InvokePoints)
 local Query = require(script.Parent.Parent.Lib.Query)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 local Session = require(script.Parent.Session)
+local Source = require(script.Parent.Parent.Exec.Source)
 
 local InvokeWatch = {}
 
@@ -60,10 +61,8 @@ local function setAll(points: Breakpoints.Breakpoints): Set
 	local set: Set = { onServer = 0, onClient = 0, notWatched = {}, lines = 0 }
 	for _, instance in Query.Find(nil, "LuaSourceContainer") do
 		local path = instance:GetFullName()
-		local readable, source = pcall(function(): any
-			return (instance :: any).Source
-		end)
-		if not readable then
+		local source = Source.Read(instance)
+		if not source then
 			table.insert(set.notWatched, `{path}: its source can't be read`)
 			continue
 		end

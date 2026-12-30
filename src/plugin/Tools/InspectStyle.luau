@@ -6,6 +6,7 @@
 
 local CollectionService = game:GetService("CollectionService")
 
+local Arguments = require(script.Parent.Parent.Exec.Arguments)
 local Styled = require(script.Parent.Parent.Capture.Styled)
 local Reply = require(script.Parent.Parent.Exec.Reply)
 local Serialize = require(script.Parent.Parent.Exec.Serialize)
@@ -35,17 +36,8 @@ Tool.Definition = {
 				items = { type = "string" },
 				description = "Property names to explain. Defaults to the common visual ones.",
 			},
-			context = {
-				type = "string",
-				description = "Which DataModel. Defaults to plugin.",
-				enum = { "plugin", "server", "client" },
-			},
-			player = {
-				type = "integer",
-				description = "Which test client, 1-based. Only meaningful with context client.",
-				minimum = 1,
-				maximum = 8,
-			},
+			context = Arguments.context,
+			player = Arguments.player,
 		},
 		required = { "root" },
 	},

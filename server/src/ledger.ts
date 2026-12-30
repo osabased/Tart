@@ -1,6 +1,9 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { TartError } from "./bridge/calls.js";
 import { config } from "./config.js";
+import { replaceFile } from "./own-files.js";
+import { TartErrorCode } from "./protocol.js";
 
 /**
  * What an optimization pass has found and done, per place, so a later session picks up where
@@ -11,19 +14,14 @@ import { config } from "./config.js";
 const SAFE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 function ledgerPath(placeId: string): string {
-	const dir = resolve(config.stateDir, "optimization");
-	mkdirSync(dir, { recursive: true });
-	const name = SAFE_ID.test(placeId) ? placeId : "unknown";
-	return join(dir, `${name}.json`);
+	return join(config.stateDir, "optimization", `${SAFE_ID.test(placeId) ? placeId : "unknown"}.json`);
 }
 
 export type Ledger = Record<string, Record<string, unknown>>;
 
 export function readLedger(placeId: string): Ledger {
-	const path = ledgerPath(placeId);
-	if (!existsSync(path)) return {};
 	try {
-		const parsed = JSON.parse(readFileSync(path, "utf8")) as unknown;
+		const parsed = JSON.parse(readFileSync(ledgerPath(placeId), "utf8")) as unknown;
 		return parsed && typeof parsed === "object" ? (parsed as Ledger) : {};
 	} catch {
 		return {};
@@ -43,6 +41,16 @@ export function writeLedger(
 	} else {
 		ledger[key] = { ...(ledger[key] ?? {}), ...entry, updatedAt: new Date().toISOString() };
 	}
-	writeFileSync(ledgerPath(placeId), JSON.stringify(ledger, null, 2));
+	replaceFile(ledgerPath(placeId), JSON.stringify(ledger, null, 2));
 	return { entries: ledger, existed };
+}
+
+/** Answers the plugin's `ledger/write`. */
+export function changeLedger(placeId: string, { key, entry }: { key?: unknown; entry?: unknown }): ReturnType<typeof writeLedger> {
+	if (typeof key !== "string") throw new TartError(TartErrorCode.InvalidParams, "ledger/write needs a key");
+	// Luau can't put a JSON null in a table, so "no entry" is the delete.
+	if (entry !== null && entry !== undefined && typeof entry !== "object") {
+		throw new TartError(TartErrorCode.InvalidParams, "ledger/write entry must be an object, or absent to clear");
+	}
+	return writeLedger(placeId, key, (entry as Record<string, unknown> | undefined) ?? null);
 }

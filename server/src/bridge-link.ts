@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from "node:timers/promises";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { nextCallId, type AskedCall } from "./bridge/calls.js";
 import type { ProgressUpdate } from "./bridge/session.js";
@@ -156,7 +157,7 @@ export class BridgeLink implements ToolService {
 				log("couldn't attach to a bridge:", this.problem.message);
 			}
 			again = true;
-			await new Promise((resolve) => setTimeout(resolve, this.retryMs));
+			await sleep(this.retryMs);
 		}
 	}
 }

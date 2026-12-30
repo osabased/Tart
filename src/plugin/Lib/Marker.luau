@@ -5,6 +5,7 @@
 
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
 local GameVm = require(script.Parent.Parent.Exec.GameVm)
+local Names = require(script.Parent.Parent.Exec.Names)
 local Breakpoints = require(script.Parent.Parent.Playtest.Breakpoints)
 local InvokePoints = require(script.Parent.Parent.Playtest.InvokePoints)
 local MarkLines = require(script.Parent.MarkLines)
@@ -86,13 +87,7 @@ local function place(points: Breakpoints.Breakpoints, instance: Instance, spots:
 end
 
 local function listNames(lines: { string }, what: string, names: { string })
-	if #names == 0 then return end
-	local more = #names - MAX_IDLE_NAMES
-	table.insert(
-		lines,
-		`  {what}: {table.concat(names, ", ", 1, math.min(#names, MAX_IDLE_NAMES))}`
-			.. (if more > 0 then ` and {more} more` else "")
-	)
+	if #names > 0 then table.insert(lines, `  {what}: {Names.Some(names, MAX_IDLE_NAMES)}`) end
 end
 
 local function renderFunctions(script: Watched, tallies: { Marks.Tally }, samples: Samples.Samples?): string

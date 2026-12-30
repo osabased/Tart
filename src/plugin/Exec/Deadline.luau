@@ -73,9 +73,13 @@ end
 -- Calls `fn` once, when the time is over or the call is cancelled. Returns a function that calls it off.
 function Deadline.OnPassed(deadline: Deadline, fn: () -> ()): () -> ()
 	local over: boolean = false
+	local timer: thread? = nil
 	local listener: () -> ()
 	local function stop()
+		if over then return end
 		over = true
+		-- Or it would keep `fn` and all it holds until the time is over.
+		if timer and timer ~= coroutine.running() then task.cancel(timer) end
 		local at: Deadline? = deadline
 		while at do
 			if at.listeners then at.listeners[listener] = nil end
@@ -95,7 +99,7 @@ function Deadline.OnPassed(deadline: Deadline, fn: () -> ()): () -> ()
 		at = at.parent
 	end
 	local left: number = soonest(deadline).endsAt - os.clock()
-	if left < math.huge then task.delay(math.max(left, 0), listener) end
+	if left < math.huge then timer = task.delay(math.max(left, 0), listener) end
 	return stop
 end
 

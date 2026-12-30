@@ -13,6 +13,7 @@ local Edits = require(script.Parent.Parent.Exec.Edits)
 local Original = require(script.Parent.Original)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 local Session = require(script.Parent.Session)
+local Source = require(script.Parent.Parent.Exec.Source)
 local Steps = require(script.Parent.Parent.Exec.Steps)
 
 local TAG = "TartReplaced"
@@ -30,10 +31,8 @@ function Swap.ReadSource(instance: Instance): (string?, string?)
 	if not instance:IsA("LuaSourceContainer") then
 		return nil, `{instance:GetFullName()} is a {instance.ClassName}, not a script`
 	end
-	local readable, source = pcall(function()
-		return (instance :: any).Source
-	end)
-	if not readable or type(source) ~= "string" then
+	local source = Source.Read(instance)
+	if not source then
 		return nil, `couldn't read {instance:GetFullName()} -- allow script injection for Tart in Plugin Management`
 	end
 	return source, nil

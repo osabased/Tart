@@ -11,6 +11,12 @@ function Source.Sized(length: number): string
 	return `{length} characters, and Studio takes {Source.MAX} in one script's Source`
 end
 
+-- The text that runs, without what is only in the editor. Nil unless the plugin may read it, which takes script injection.
+function Source.Read(script: any): string?
+	local isReadable: boolean, text: any = pcall(function() return script.Source end)
+	return if isReadable and type(text) == "string" then text else nil
+end
+
 -- Yields when `text` is long. Raises when Studio didn't take all of it.
 function Source.Write(target: any, text: string)
 	if #text <= Source.MAX then

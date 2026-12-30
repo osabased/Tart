@@ -4,6 +4,7 @@ local Path = require(script.Parent.Parent.Path)
 local Query = require(script.Parent.Parent.Lib.Query)
 local Reply = require(script.Parent.Parent.Exec.Reply)
 local Scope = require(script.Parent.Parent.Exec.Scope)
+local Source = require(script.Parent.Parent.Exec.Source)
 
 local DEFAULT_MAX_RESULTS = 50
 local HARD_MAX_RESULTS = 500
@@ -56,7 +57,7 @@ type Entry = {
 }
 
 -- Cheap signals that a script does per-frame work, which ranks better than length does.
-local PER_FRAME_PATTERNS = {
+local PER_FRAME = {
 	"Heartbeat:Connect",
 	-- RenderStepped's too.
 	"Stepped:Connect",
@@ -67,15 +68,22 @@ local PER_FRAME_PATTERNS = {
 	"BindToRenderStep",
 }
 
+local function occurrences(source: string, text: string): number
+	local count, at = 0, string.find(source, text, 1, true)
+	while at do
+		count += 1
+		at = string.find(source, text, at + #text, true)
+	end
+	return count
+end
+
 local function countHot(source: string): (number, number, number)
 	local perFrame = 0
-	for _, pattern in PER_FRAME_PATTERNS do
-		local _, hits = string.gsub(source, pattern, "")
-		perFrame += hits
+	for _, connection in PER_FRAME do
+		perFrame += occurrences(source, connection)
 	end
 	local _, polling = string.gsub(source, "while%s+true%s+do", "")
-	local _, connects = string.gsub(source, ":Connect%(", "")
-	return perFrame, polling, connects
+	return perFrame, polling, occurrences(source, ":Connect(")
 end
 
 -- Lines that aren't blank or a bare comment, so a script that's half header
@@ -92,14 +100,8 @@ local function countCode(source: string): number
 end
 
 function Tool.Run(arguments: { root: string?, maxResults: number?, minLines: number? }): Result
-	local root: Instance = game
-	if type(arguments.root) == "string" and arguments.root ~= "" then
-		local found, why = Path.Resolve(arguments.root :: string)
-		if not found then
-			return Reply.Fail(why :: string)
-		end
-		root = found
-	end
+	local root, why = Path.ResolveRoot(arguments.root)
+	if not root then return Reply.Fail(why :: string) end
 
 	local scripts: { Instance }, excluded: number = Query.Scripts(root, EXCLUDE_TAG)
 	local entries: { Entry } = {}
@@ -107,11 +109,8 @@ function Tool.Run(arguments: { root: string?, maxResults: number?, minLines: num
 	local totalLines, totalCode = 0, 0
 	for _, instance in scripts do
 		Scope.Breathe()
-		-- Reading Source needs script injection allowed for the plugin.
-		local readable, source = pcall(function()
-			return (instance :: any).Source
-		end)
-		if not readable or type(source) ~= "string" then
+		local source = Source.Read(instance)
+		if not source then
 			unreadable += 1
 			continue
 		end
@@ -137,7 +136,7 @@ function Tool.Run(arguments: { root: string?, maxResults: number?, minLines: num
 	local minLines = arguments.minLines or 0
 	local limit = math.clamp(arguments.maxResults or DEFAULT_MAX_RESULTS, 1, HARD_MAX_RESULTS)
 	local out = {
-		`{#entries} script(s) under {if root == game then "the place" else root:GetFullName()}: {totalLines} lines, {totalCode} of them code`,
+		`{#entries} script(s) under {Path.Describe(root)}: {totalLines} lines, {totalCode} of them code`,
 		"lines code class path [hot]",
 	}
 	local shown = 0

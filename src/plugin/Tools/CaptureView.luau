@@ -15,6 +15,7 @@ local Device = require(script.Parent.Parent.Capture.Device)
 local DeviceLoan = require(script.Parent.Parent.Capture.DeviceLoan)
 local Filing = require(script.Parent.Parent.Capture.Filing)
 local Path = require(script.Parent.Parent.Path)
+local Reply = require(script.Parent.Parent.Exec.Reply)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 local Drawn = require(script.Parent.Parent.Exec.Drawn)
 local Shutter = require(script.Parent.Parent.Capture.Shutter)
@@ -137,15 +138,14 @@ local function computeBounds(target: Instance): (Vector3, Vector3, string?)
 	local minV = Vector3.new(math.huge, math.huge, math.huge)
 	local maxV = Vector3.new(-math.huge, -math.huge, -math.huge)
 	local found, largest = false, 0
-	for _, d in target:GetDescendants() do
-		if d:IsA("BasePart") and d.Name ~= "Baseplate" and d.Name ~= "Terrain" and not (isWorkspace and isGround(d.Size)) then
-			found = true
-			largest = math.max(largest, d.Size.X, d.Size.Y, d.Size.Z)
-			local p = d.Position
-			local half = d.Size * 0.5
-			minV = minV:Min(p - half)
-			maxV = maxV:Max(p + half)
-		end
+	for _, part: any in target:QueryDescendants("BasePart") do
+		local name: string, size: Vector3 = part.Name, part.Size
+		if name == "Baseplate" or name == "Terrain" or isWorkspace and isGround(size) then continue end
+		found = true
+		largest = math.max(largest, size.X, size.Y, size.Z)
+		local middle, half = part.Position, size * 0.5
+		minV = minV:Min(middle - half)
+		maxV = maxV:Max(middle + half)
 	end
 	local isOnTerrain = isWorkspace and hasTerrain()
 	-- A place that is all ground is seen whole.
@@ -201,10 +201,6 @@ local function toVec3(raw: any): Vector3?
 		return nil
 	end
 	return Vector3.new(x, y, z)
-end
-
-local function problem(text: string): { [string]: any }
-	return { content = { { type = "text", text = text } }, isError = true }
 end
 
 local function noticeOf(unmet: { string }): string?
@@ -322,11 +318,11 @@ end
 
 function Tool.Run(arguments: Arguments): ({ [string]: any }, { [string]: any }?)
 	if RunService:IsRunning() and not RunService:IsClient() then
-		return problem("The test server has no view to capture; use context client.")
+		return Reply.Fail("The test server has no view to capture; use context client.")
 	end
 	local camera = workspace.CurrentCamera
 	if not camera then
-		return problem("No CurrentCamera in Workspace.")
+		return Reply.Fail("No CurrentCamera in Workspace.")
 	end
 	local unmet: { string } = {}
 	local shots, subject = planShots(arguments, camera, unmet)
@@ -336,10 +332,10 @@ function Tool.Run(arguments: Arguments): ({ [string]: any }, { [string]: any }?)
 	end
 	if not shots then
 		local notice = noticeOf(unmet)
-		return problem(if notice then `{subject} {notice}` else subject)
+		return Reply.Fail(if notice then `{subject} {notice}` else subject)
 	end
 	if not Drawn.Frames(1) then
-		return problem(View.WhyFrozen())
+		return Reply.Fail(View.WhyFrozen())
 	end
 
 	local asSeen = shots[1].pos == nil
@@ -405,7 +401,7 @@ function Tool.Run(arguments: Arguments): ({ [string]: any }, { [string]: any }?)
 		table.insert(errors, if failed then `{failed.name}: {runErr}` else tostring(runErr))
 	end
 	if #captured == 0 then
-		return problem(`capture_view captured nothing. {table.concat(errors, "; ")}`)
+		return Reply.Fail(`capture_view captured nothing. {table.concat(errors, "; ")}`)
 	end
 
 	local summary = if asSeen then `What client {Bridge.Connection().player} sees{if devices then ` on {table.concat(captured, ", ")}` else ""}.` else `Captured {table.concat(captured, ", ")}{subject}.`

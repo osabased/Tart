@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, rmSync } from "node:fs";
 import { basename } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { SessionRegistry } from "../bridge/registry.js";
 import type { Connection, Session } from "../bridge/session.js";
 import { log } from "../config.js";
@@ -12,7 +13,7 @@ import { borrowed } from "../studio-settings.js";
 import { NotConnectedError, arrive, machine } from "./arrival.js";
 import { build, clearBuild, copiesOf, hashOf, keepOpened, putInPlace, type PlaceFile } from "./place-files.js";
 import { changesIn } from "./place-changes.js";
-import { endAll, isSame, isStudio, isTestOf, isTitleOf, isWindowOf, lockedBy, processOf, processesConnectedTo, removeLock, sleep, type Started, type StudioProcess } from "./processes.js";
+import { endAll, isSame, isStudio, isTestOf, isTitleOf, isWindowOf, lockedBy, processOf, processesConnectedTo, removeLock, type Started, type StudioProcess } from "./processes.js";
 import { oneStart } from "./starts.js";
 
 /** A window that Tart opened. */

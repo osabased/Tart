@@ -17,6 +17,7 @@ local RunService = game:GetService("RunService")
 local hasAnswer: boolean, isEdit: boolean = pcall(RunService.IsEdit, RunService)
 local History: any = if hasAnswer and isEdit then game:GetService("ChangeHistoryService") else nil
 
+local Source = require(script.Parent.Source)
 local Hands = require(script.Parent.Hands)
 local Query = require(script.Parent.Parent.Lib.Query)
 local Scope = require(script.Parent.Scope)
@@ -303,8 +304,8 @@ end
 -- Whether a script in the place has what it takes to type. It reads every one, so it's asked last, once text did change.
 local function canScriptsType(): boolean
 	for _, script: any in Query.Scripts(game) do
-		local ok: boolean, source: any = pcall(function() return script.Source end)
-		if ok and string.find(source, TYPES, 1, true) then return true end
+		local source: string? = Source.Read(script)
+		if source and string.find(source, TYPES, 1, true) then return true end
 	end
 	return false
 end

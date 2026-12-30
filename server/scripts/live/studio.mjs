@@ -2,8 +2,8 @@
 
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { sleep } from "../../dist/studio/processes.js";
 import { startClient } from "../harness.mjs";
 import { FIXTURE, IS_FIXTURE } from "./build.mjs";
 

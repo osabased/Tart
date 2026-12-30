@@ -10,6 +10,7 @@ local Blame = require(script.Parent.Blame)
 local Drawing = require(script.Parent.Drawing)
 local Failure = require(script.Parent.Parent.Exec.Failure)
 local Memory = require(script.Parent.Memory)
+local percentile = require(script.Parent.Percentile)
 local Sampler = require(script.Parent.Sampler)
 local Samples = require(script.Parent.Samples)
 local Scope = require(script.Parent.Parent.Exec.Scope)
@@ -77,7 +78,7 @@ local function freezesOf(gaps: { number }): { count: number, worstMs: number, to
 	if #gaps == 0 then return freezes end
 	local sorted = table.clone(gaps)
 	table.sort(sorted)
-	local least = math.max(Verdict.FREEZE_MS, 2 * sorted[math.ceil(#sorted / 2)])
+	local least = math.max(Verdict.FREEZE_MS, 2 * percentile(sorted, 0.5))
 	for _, gap in gaps do
 		if gap < least then continue end
 		freezes.count += 1

@@ -10,6 +10,7 @@ local Selection = game:GetService("Selection")
 local CameraHold = require(script.Parent.CameraHold)
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
 local Drawn = require(script.Parent.Parent.Exec.Drawn)
+local Names = require(script.Parent.Parent.Exec.Names)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 local Session = require(script.Parent.Parent.Playtest.Session)
 
@@ -47,14 +48,7 @@ function View.SwitchedOff(): { [string]: true }
 end
 
 function View.SaySwitchedOff(off: { [string]: true }): string?
-	local names: { string } = {}
-	for name in off do
-		table.insert(names, name)
-	end
-	if #names == 0 then return nil end
-	table.sort(names)
-	local more = #names - MOST_NAMED
-	return `not shown, as Enabled is false: {table.concat(names, ", ", 1, math.min(#names, MOST_NAMED))}{if more > 0 then ` and {more} more` else ""}`
+	return if next(off) then `not shown, as Enabled is false: {Names.Some(Names.Sorted(off), MOST_NAMED)}` else nil
 end
 
 -- In Edit the engine keeps Focus 20 studs ahead of a Scriptable camera, and turns a Fixed one towards its Focus.

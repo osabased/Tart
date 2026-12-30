@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { SessionRegistry } from "../bridge/registry.js";
@@ -8,7 +9,6 @@ import type { OpenWindow } from "../bridge/windows.js";
 import { robloxFolder } from "../config.js";
 import { untilAborted, type CallLimits } from "../limits.js";
 import { textOf } from "../results.js";
-import { sleep } from "./processes.js";
 
 /** Where https://create.roblox.com/docs/studio/mcp has it. Tests stand in for it. */
 export const studioServer = {

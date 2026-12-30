@@ -1,5 +1,6 @@
 --!strict
 
+local Arguments = require(script.Parent.Parent.Exec.Arguments)
 local Buffer = require(script.Parent.Parent.Log.Buffer)
 local Fold = require(script.Parent.Parent.Log.Fold)
 local Reply = require(script.Parent.Parent.Exec.Reply)
@@ -25,12 +26,7 @@ Tool.Definition = {
 					.. "are in server and client, not plugin (Studio's edit session, the default).",
 				enum = { "plugin", "server", "client" },
 			},
-			player = {
-				type = "integer",
-				description = "Which test client, 1-based. Only meaningful with context client.",
-				minimum = 1,
-				maximum = 8,
-			},
+			player = Arguments.player,
 			count = {
 				type = "integer",
 				description = "How many of the most recent lines to return. Defaults to 50.",
@@ -131,8 +127,7 @@ function Tool.Run(arguments: { count: number?, severity: string?, sinceSeconds: 
 	end
 
 	if #kept == 0 then
-		local gone: string = if dropped > 0 then `; {dropped} older lines are no longer held` else ""
-		return Reply.Text(`no log lines matched{gone}`)
+		return Reply.Text(Reply.NoLines(dropped))
 	end
 
 	-- Counted in Studio's lines, but a message is never cut in two.

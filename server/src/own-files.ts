@@ -1,6 +1,12 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { config } from "./config.js";
+
+/** Whether `path` is somewhere in `folder`, and not that folder itself. Both are taken as they are, so resolve links first. */
+export function isInside(folder: string, path: string): boolean {
+	const way = relative(folder, path);
+	return way !== "" && way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
+}
 
 /** Whoever reads it meanwhile gets the old one or the new one, and never half. */
 export function replaceFile(path: string, data: string | Buffer): void {

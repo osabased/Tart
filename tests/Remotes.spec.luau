@@ -42,7 +42,7 @@ end
 
 local function folder(): any
 	local root: any = { children = {}, DescendantAdded = signal(), Destroying = signal() }
-	function root.GetDescendants(): { any }
+	function root.QueryDescendants(): { any }
 		return table.clone(root.children)
 	end
 	return root
@@ -76,7 +76,7 @@ local function add(root: any, className: string, path: string): any
 	return remote
 end
 
-local place: any = { GetDescendants = function()
+local place: any = { QueryDescendants = function()
 	error("lacking capability RobloxScript")
 end }
 

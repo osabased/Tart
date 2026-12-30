@@ -303,15 +303,11 @@ function Tool.Run(arguments: {
 				parts = if endsWithEvents then #parts else nil,
 			}, partSeconds)
 
-			if not reached then
-				table.insert(failed, part.origin)
-				table.insert(remarks, `{part.origin}: {tostring(result)}`)
-			elseif result.isError then
+			local why = Reply.Problem(reached, result)
+			if why then
 				table.insert(failed, part.origin)
 				-- The event that failed already left a note saying which and why.
-				if result.content[1].text ~= "event failed" then
-					table.insert(remarks, `{part.origin}: {result.content[1].text}`)
-				end
+				if why ~= Runtime.EVENT_FAILED then table.insert(remarks, `{part.origin}: {why}`) end
 			end
 			local data = if reached then result.structuredContent or {} else {}
 			for name, given in data.returned or {} do

@@ -2,6 +2,7 @@ import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { hintIn, isErrorLine } from "./bridge/game-errors.js";
 import { launchNotes, type Launch } from "./bridge/ready.js";
 import type { ProgressUpdate } from "./bridge/session.js";
+import { joinToolName, splitToolName } from "./bridge/windows.js";
 import { RUN_STEPS } from "./luau-files.js";
 import { RequestLimits, cleanupLimits, type CallLimits } from "./limits.js";
 import { compact, withoutServerParams } from "./query.js";
@@ -92,12 +93,15 @@ function snippetData({ structuredContent, content }: CallToolResult): unknown {
 	return Array.isArray(logs) && logs.length > 0 ? { ...rest, logs } : rest;
 }
 
-const bothLogs = (service: ToolCaller, prefix: string, onProgress?: (update: ProgressUpdate) => void, limits?: CallLimits) =>
-	Promise.all(["server", "client"].map((context) => service.call(`${prefix}get_logs`, { context }, onProgress, limits))) as Promise<[CallToolResult, CallToolResult]>;
+/** Another tool of the same window. */
+const beside = (name: string, base: string): string => joinToolName(splitToolName(name).prefix, base);
+
+const bothLogs = (service: ToolCaller, playtestName: string, onProgress?: (update: ProgressUpdate) => void, limits?: CallLimits) =>
+	Promise.all(["server", "client"].map((context) => service.call(beside(playtestName, "get_logs"), { context }, onProgress, limits))) as Promise<[CallToolResult, CallToolResult]>;
 
 /** They end with the playtest, so they are read before it does. */
 export async function stopWithLogs(service: ToolCaller, playtestName: string, onProgress?: (update: ProgressUpdate) => void, limits?: CallLimits): Promise<CallToolResult> {
-	const logs = await bothLogs(service, playtestName.replace(/playtest$/, ""), onProgress, limits);
+	const logs = await bothLogs(service, playtestName, onProgress, limits);
 	const stopped = await service.call(playtestName, { action: "stop" }, onProgress, limits);
 	return { ...stopped, content: [...stopped.content, ...logs.map(({ content }, index) => ({ type: "text" as const, text: `${index === 0 ? "server" : "client"}_logs:\n${textOf(content)}` }))] };
 }
@@ -127,7 +131,6 @@ export async function runPlaytestOnce(
 		return errorResult(`timeoutSeconds must be a number from 1 to ${MAX_RUN_TIMEOUT_SECONDS}`);
 	}
 
-	const prefix = playtestName.replace(/playtest$/, "");
 	const startArgs = { ...compact(forStart), action: "start", _run: true };
 
 	const cleanup = cleanupLimits(limits);
@@ -161,11 +164,11 @@ export async function runPlaytestOnce(
 		reportStep("playtest started");
 		for (const [index, { name, context }] of steps.entries()) {
 			const wait = index === 0 && waitUntil !== undefined && { waitUntil };
-			add(name, await service.call(prefix + "run_luau", { code: args[name], context, ...asked, ...wait }, onProgress, limits));
+			add(name, await service.call(beside(playtestName, "run_luau"), { code: args[name], context, ...asked, ...wait }, onProgress, limits));
 			reportStep(`${name} done`);
 		}
 		if (logs) {
-			const [serverLogs, clientLogs] = await bothLogs(service, prefix, onProgress, limits);
+			const [serverLogs, clientLogs] = await bothLogs(service, playtestName, onProgress, limits);
 			add("server_logs", serverLogs);
 			add("client_logs", clientLogs);
 		}
