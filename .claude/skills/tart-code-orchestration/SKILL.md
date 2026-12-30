@@ -12,6 +12,7 @@ The coordinating agent owns the design, shared contracts, verification, and deci
 - Give the agent the goal, the files or Studio session it owns, the required behavior, the relevant project rules, and scoped verification. Include needed paths and schemas because the agent may begin without the conversation.
 - For implementation that needs a design decision, define the approach, interfaces, lifecycle cases, and engine APIs before handing it off. When the brief needs a worked code example, engine API notes or a table of lifecycle cases, fill in the [implementation guide](references/implementation-guide.md).
 - Keep changes to a shared contract with the coordinator. Have workers report a blocker when their brief needs an interface or decision it lacks.
+- Keep `tart.publish` with the coordinator: it replaces the live place, so it needs the user's yes and the finished, reviewed files.
 - For UI work, specify the story, exact states and sizes, captures, and fix list. Keep the final visual decision with the coordinator. When the look is matched to a reference, follow [tart-visual-loop](../tart-visual-loop/SKILL.md).
 
 ## Batch known work

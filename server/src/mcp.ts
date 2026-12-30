@@ -11,6 +11,7 @@ import { luauFiles } from "./luau-files.js";
 import { LIB_NAME_RE, defaultLibStore, hashSource } from "./libs.js";
 import { RETRY_KEY, type ToolDefinition, type ToolResult } from "./protocol.js";
 import { settle } from "./postprocess.js";
+import { publish } from "./publish.js";
 import { whileTelling } from "./progress.js";
 import { storeApiKey } from "./upload.js";
 import { dataResult, errorResult, orError, textOf, textResult, withRevision } from "./results.js";
@@ -21,7 +22,7 @@ import { contextOf, routeFor } from "./bridge/routing.js";
 import { errorsDuring } from "./bridge/game-errors.js";
 import { NO_PLACE, findWindows, joinToolName, splitToolName, withWindows, withoutWindows } from "./bridge/windows.js";
 import type { ProgressUpdate, Session } from "./bridge/session.js";
-import { CLOSE_TOOL, DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, SAVE_TOOL, STATUS_TOOL, SYNC_TOOL, serverTools } from "./server-tools.js";
+import { CLOSE_TOOL, DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, PUBLISH_TOOL, SAVE_TOOL, STATUS_TOOL, SYNC_TOOL, serverTools } from "./server-tools.js";
 import { OpenedWindows } from "./studio/opened.js";
 import { findPlace } from "./studio/place-files.js";
 import { recorded } from "./studio/recording.js";
@@ -205,6 +206,7 @@ export function enhancedService(service: ToolService): ToolService {
 					return service.call(name, { ...place, discard: args.discard }, onProgress, limits);
 				});
 			}
+			if (name === PUBLISH_TOOL.name) return orError(async () => textResult(await whileTelling(onProgress, "publishing", () => publish(args))));
 			if (name === SYNC_TOOL.name) {
 				return orError(() => {
 					const project = findServable(typeof args.project === "string" ? args.project : undefined);

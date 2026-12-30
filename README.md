@@ -155,7 +155,8 @@ Good to know:
 - **Rojo and Rogen:** `await tart.sync()` serves the project in your agent's folder and connects Studio to it. When that would delete something only Studio has, or the place never had this project, Tart lists the changes and waits for your yes. Press **Add** beside Rojo in the Tart panel once, then restart Studio.
 - **Ready to play:** a playtest answers once the game has loaded. If yours needs more, such as a round that has begun, write `.tart/ready.server.luau` or `.tart/ready.client.luau`, which returns true when that side can be played. `tart.help("ready")` has an example.
 - **Errors:** a one-player `playtest` started with `variables: true` also shows the local variables where an error happened. This works on Windows, with Studio set to never break on errors.
-- **Video:** `playtest({ action: "run", record: true, ... })` keeps an `.mp4` of the player's view, with sound, in `~/.tart/videos/`. Studio records up to 30 seconds, of one player. For a place on Roblox, publish with `rojo upload`.
+- **Video:** `playtest({ action: "run", record: true, ... })` keeps an `.mp4` of the player's view, with sound, in `~/.tart/videos/`. Studio records up to 30 seconds, of one player.
+- **Publishing:** `await tart.publish({ placeId: 123, live: true })` runs `rojo upload` on the project in your agent's folder. It replaces the whole live place with what the files build, so anything that is only in Studio is lost from it. Without `live: true` it sends nothing. Rojo before 7.8 also needs `universeId`. `placeId` and `gameId` in the project file save you naming them.
 - **Building:** `tart.Scene.Lint(root)` in Luau finds floating and buried parts, surfaces that flicker, and collision mistakes.
 - **Icons:** `node server/scripts/icons.mjs spec.json` draws SVG icons as large PNGs, ready for `upload_image`. Run `npm --prefix openpencil-headless install` once before the first one.
 
@@ -243,7 +244,7 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. The contact sheets in `views` go after 30 days. |
 | `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. |
-| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for [`assets`](#assets-from-files), and for `upload_image` where Studio can't upload by itself. It needs to read and write assets. |
+| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for [`assets`](#assets-from-files), and for `upload_image` where Studio can't upload by itself. It needs to read and write assets. For `tart.publish` it needs `universe:publish` for the game, on a key of a user and not a group, or `universe-places:write` with Rojo before 7.8. |
 | `ROBLOX_GROUP_ID` | none | `upload_image` uploads to this group instead of your account. |
 
 <details>

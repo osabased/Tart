@@ -103,7 +103,24 @@ export const SYNC_TOOL: Tool = {
 	annotations: { title: "Sync a Rojo project into Studio", destructiveHint: true, idempotentHint: true },
 };
 
+export const PUBLISH_TOOL: Tool = {
+	name: "publish",
+	description:
+		"Publishes a Rojo project to a place on Roblox with `rojo upload`, live for its players. It sends what the project's files build, not what is open in Studio, and replaces the whole place with it. " +
+		"Do it only when the user asked for it. Needs an Open Cloud key that may publish the game. In `execute`: `tart.publish({placeId: 123, live: true})`.",
+	inputSchema: {
+		type: "object",
+		properties: {
+			project: { type: "string", description: "A .project.json or its folder. Left out, the project of the folder the agent was started in." },
+			placeId: { type: "number", description: "The place to replace. Left out, the project file's own placeId." },
+			universeId: { type: "number", description: "Its game's id, game.GameId, which Rojo before 7.8 needs. Left out, the project file's gameId." },
+			live: { type: "boolean", description: "Has to be true. Without it nothing is sent, and the answer says what would be replaced." },
+		},
+	},
+	annotations: { title: "Publish a Rojo project to Roblox", destructiveHint: true, openWorldHint: true },
+};
+
 /** In the order they are listed. */
-export const serverTools: readonly Tool[] = [STATUS_TOOL, DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, CLOSE_TOOL, SAVE_TOOL, SYNC_TOOL];
+export const serverTools: readonly Tool[] = [STATUS_TOOL, DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, CLOSE_TOOL, SAVE_TOOL, SYNC_TOOL, PUBLISH_TOOL];
 /** Served by the Tart server itself, so they are listed even while no Studio is connected. */
 export const SERVER_TOOLS: ReadonlySet<string> = new Set(serverTools.map(({ name }) => name));

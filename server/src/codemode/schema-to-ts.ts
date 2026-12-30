@@ -108,7 +108,7 @@ export function buildDeclaration(isHidden: (tool: string) => boolean): string {
 		"place(name).<tool>() // in another window; places() lists them",
 		...(isHidden("open") ? [] : ["open(file) // a .rbxl or Rojo project in a new window: tart.* then goes there; close() when done"]),
 		...(isHidden("save") ? [] : ["save() // its .rbxl"]),
-		...(isHidden("sync") ? [] : ["sync() // serve this Rojo or Rogen project into the open window"]),
+		...(isHidden("sync") ? [] : [`sync() // Rojo/Rogen project into Studio${isHidden("publish") ? "" : "; publish() to Roblox"}`]),
 		"out(id,{offset?,limit?,grep?}) // rest of a clipped reply",
 		"status()",
 		`help(name) // arguments of any tool: ${others.join(", ")}`,

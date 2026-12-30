@@ -694,6 +694,10 @@ A window stays when the chat that asked for it ends, and `tart_status` says so. 
 can't know that nobody wants it: a chat may be picked up again by a new process, what the agent made there is unsaved, and
 the person may have asked for the window just to look at it.
 
+`publish` never reaches the bridge or a window. The client's process runs `rojo upload` itself (`server/src/publish.ts`), since only it has
+the agent's folder, `PATH` and key. It always passes a key, because without one Rojo signs in as whoever uses Studio on that computer.
+An upload that was cut off is never sent again: the place may be live already.
+
 ## 13. What only Studio's own server can do
 
 A plugin can neither save a local file nor record video. Studio comes with an MCP server that does both, so the bridge starts
