@@ -178,6 +178,12 @@ async function main(): Promise<void> {
 		}
 		return;
 	}
+	if (process.argv[2] === "assets") {
+		// Loaded here, as every agent session would wait for it otherwise.
+		const { runAssets } = await import("./assets.js");
+		process.exitCode = await runAssets(process.argv.slice(3));
+		return;
+	}
 	if (process.argv.includes("--stop-bridge")) {
 		loadOrCreateToken();
 		console.log(await stopBridge());
