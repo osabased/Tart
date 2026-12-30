@@ -72,6 +72,15 @@ describe("tart.save", { skip: !isWindows }, () => {
 	});
 });
 
+/** As little of an .mp4 as says how long it plays. */
+function film(seconds) {
+	const box = (name, content) => Buffer.concat([Buffer.from([0, 0, 0, 8 + content.length]), Buffer.from(name), content]);
+	const header = Buffer.alloc(100);
+	header.writeUInt32BE(1000, 12);
+	header.writeUInt32BE(Math.round(seconds * 1000), 16);
+	return Buffer.concat([box("ftyp", Buffer.from("mp42")), box("mdat", Buffer.from("film")), box("moov", box("mvhd", header))]);
+}
+
 /** A window whose playtests start and end as Studio's do. `atStop` has what Studio's server had been asked when each game was told to end. */
 async function withPlays(t) {
 	const box = await withServer(t);
@@ -96,9 +105,9 @@ async function withPlays(t) {
 		return { content: [{ type: "text", text: "stopped" }] };
 	};
 	const window = await connectPlugin(box.box, { placeName: "Shop.rbxl", placeId: "Shop.rbxl", onCall });
-	const answers = (seconds, next) => {
+	const answers = (seconds, { bytes = film(seconds ?? 0), ...next } = {}) => {
 		const files = { video: join(box.folder, "wob.mp4"), manifest: join(box.folder, "manifest.json") };
-		writeFileSync(files.video, "film");
+		writeFileSync(files.video, bytes);
 		writeFileSync(files.manifest, JSON.stringify({ video: { duration_seconds: seconds } }));
 		box.answers({ ...(seconds && { video: files }), ...next });
 	};
@@ -114,7 +123,7 @@ describe("a playtest with record", () => {
 		const { run, answers, actions, atStop } = await withPlays(t);
 		answers(5.095);
 		const { path, seconds } = JSON.parse(await run(`return (${RUN}).data.video`));
-		assert.deepEqual([readFileSync(path, "utf8"), seconds, actions], ["film", 5.1, ["start", "stop"]]);
+		assert.deepEqual([readFileSync(path), seconds, actions], [film(5.095), 5.1, ["start", "stop"]]);
 		assert.deepEqual(atStop.map((asked) => asked.slice(0, 2)), [["video_capture shop true", "video_capture shop false"]]);
 
 		answers(30.015);
@@ -123,6 +132,14 @@ describe("a playtest with record", () => {
 		assert.match(await run(`${RUN}; return 1`), /playtest: the recording is lost: Client datamodel/);
 		await run('await tart.playtest({ action: "start" })');
 		assert.doesNotMatch(await run(`return ${STOP}`), /video|recording/);
+	});
+
+	test("says how long the file plays, not what Studio counted, and that one that doesn't play is lost", async (t) => {
+		const { run, answers } = await withPlays(t);
+		answers(8.047, { bytes: film(1.18) });
+		assert.match(await run(`return (${RUN}).data.video.seconds`), /^1\.2\n\nplaytest: the video stops after 1\.2 s of the 8 s/);
+		answers(8.047, { bytes: Buffer.from("film") });
+		assert.match(await run(`${RUN}; return 1`), /the recording is lost: Studio's file can't be played/);
 	});
 
 	test("is stopped again when it can't be recorded, and never started for several players", async (t) => {
