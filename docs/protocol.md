@@ -653,8 +653,11 @@ because Studio takes in a message only once the lines printed before it are deli
 
 ### The API key
 
-Only an MCP client's own `upload_image` call can set it. The server stores it and doesn't pass it to Studio, and
-nothing on the plugin's connection can carry it.
+`tart.key()` has the person type it into a window that the client's process opens (`server/src/key.ts`), so no chat ever holds it. An
+`upload_image` call of an MCP client can set it too. The server doesn't pass it to Studio, and nothing on the plugin's connection can carry it.
+
+Windows encrypts it for the person's account (DPAPI). That keeps it from other accounts and from whoever gets a copy of the file, but not
+from programs the person runs: those can ask Windows for it as Tart does. On a Mac it is a plain file that only its owner can read.
 
 ## 12. Windows that Tart opens
 

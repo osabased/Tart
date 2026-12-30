@@ -1,15 +1,13 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { config, log } from "./config.js";
+import { log } from "./config.js";
+import { apiKey, howToSave } from "./key.js";
 import { StateFile } from "./own-files.js";
 
 /**
  * Publishes files as Roblox assets through Open Cloud: a PNG for a plugin that couldn't do it itself
  * (AssetService:CreateAssetAsync is not enabled everywhere yet), and whatever `assets` syncs.
  *
- * Needs an Open Cloud API key with the assets read/write scope, from ROBLOX_API_KEY or the file
- * ~/.tart/roblox-api-key. An image is owned by the Studio user the plugin named, unless
+ * Needs an Open Cloud API key with the assets read/write scope (key.ts). An image is owned by the Studio user the plugin named, unless
  * ROBLOX_GROUP_ID says a group should own it instead.
  */
 
@@ -22,22 +20,6 @@ export interface UploadRequest {
 	userId?: number;
 	/** Owns the asset instead of the user when set; ROBLOX_GROUP_ID is the standing default. */
 	groupId?: number;
-}
-
-export const KEY_PATH = join(config.stateDir, "roblox-api-key");
-
-export function apiKey(): string | undefined {
-	const key = process.env.ROBLOX_API_KEY?.trim() || (existsSync(KEY_PATH) ? readFileSync(KEY_PATH, "utf8").trim() : "");
-	// fetch puts a header it can't send, so the whole key, in its error.
-	if (!/^[\x21-\x7e]*$/.test(key)) throw new Error("the Open Cloud key has a space, a line break or another character that no key has: copy it again");
-	return key || undefined;
-}
-
-/** Remembers a key for every later upload. */
-export function storeApiKey(key: string): string {
-	mkdirSync(config.stateDir, { recursive: true });
-	writeFileSync(KEY_PATH, key.trim(), { mode: 0o600 });
-	return KEY_PATH;
 }
 
 export type Owner = { userId: string } | { groupId: string };
@@ -170,8 +152,8 @@ export async function awaitAsset(key: string, started: Operation, { polls, maxPo
 
 /** Returns the new asset id, or throws with the reason. */
 export async function uploadImage(png: Buffer, request: UploadRequest): Promise<number> {
-	const key = apiKey();
-	if (!key) throw new Error("no Open Cloud key: call upload_image with apiKey once, or set ROBLOX_API_KEY");
+	const key = await apiKey();
+	if (!key) throw new Error(`no Open Cloud key. ${howToSave()}`);
 
 	const groupId = request.groupId ?? (process.env.ROBLOX_GROUP_ID ? Number(process.env.ROBLOX_GROUP_ID) : undefined);
 	const owner = groupId ? { groupId: String(groupId) } : request.userId ? { userId: String(request.userId) } : undefined;

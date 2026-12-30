@@ -11,6 +11,7 @@ const home = mkdtempSync(join(tmpdir(), "tart-directives-"));
 Object.assign(process.env, { TART_HOME: home, TART_GIT: "off", LOCALAPPDATA: home, ROBLOX_API_KEY: "", ROBLOX_GROUP_ID: "" });
 
 const { encodePng, Surface } = await import("../dist/image.js");
+const { apiKey } = await import("../dist/key.js");
 const { connectPlugin, serveHere } = await import("./harness.mjs");
 
 const DATA = Buffer.from("from the game").toString("base64");
@@ -125,7 +126,8 @@ test("a DataModel's own request can draw and save, but not publish or set the ke
 	assert.deepEqual(written(), ["images/taken.png"]);
 
 	assert.match(await run('return tart.upload_image({ apiKey: "mine" });'), /remembered the API key/);
-	assert.equal(key(), "mine");
+	assert.equal(await apiKey(), "mine");
+	if (process.platform === "win32") assert.doesNotMatch(key(), /mine/);
 	assert.ok(![...edit.calls, ...server.calls].some((call) => JSON.stringify(call).includes("mine")), "the key went to Studio");
 });
 

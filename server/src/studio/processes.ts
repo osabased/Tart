@@ -43,10 +43,12 @@ export function isAlive(id: number): boolean {
 
 export const isSame = (a: Started, b: Started) => a.id === b.id && Math.abs(a.started - b.started) <= SAME_MOMENT_MS;
 
-export async function powershell(script: string): Promise<string> {
+export async function powershell(script: string, { input, signal }: { input?: string; signal?: AbortSignal } = {}): Promise<string> {
 	// It would exit with 1, and not a word, when the last thing in it was an error that it caught.
 	const whole = `$ErrorActionPreference = 'Stop'\n[Console]::OutputEncoding = [Text.Encoding]::UTF8\n& {\n${script}\n}\nexit 0`;
-	return (await run("powershell", ["-NoProfile", "-NonInteractive", "-Command", whole], { windowsHide: true, maxBuffer: 1 << 24 })).stdout;
+	const running = run("powershell", ["-NoProfile", "-NonInteractive", "-Command", whole], { windowsHide: true, maxBuffer: 1 << 24, signal });
+	if (input !== undefined) running.child.stdin!.end(input);
+	return (await running).stdout;
 }
 
 export const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`;

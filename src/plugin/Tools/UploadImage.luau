@@ -21,8 +21,8 @@ Tool.Definition = {
 		.. "name of a PNG tart.Render already wrote under ~/.tart/images, or `root`, a dotted "
 		.. "path to an ImageLabel/ImageButton showing an EditableImage (or the EditableImage "
 		.. "itself). `owner` is the Studio user by default; pass a group id to upload there. "
-		.. "First-time setup: pass `apiKey` once (an Open Cloud key with the assets read/write "
-		.. "scope for that user or group) and it's remembered in ~/.tart/roblox-api-key. "
+		.. "When it says there is no Open Cloud key, call tart.key(), which asks the user for one in "
+		.. "a window. "
 		.. "Moderation runs after upload, so the id is usable at once and the picture appears a "
 		.. "little later. Images must be 4096px on the long side (Roblox downsamples; small "
 		.. "uploads look blurry) unless allowSmall is set. Every id is remembered in "
@@ -49,7 +49,7 @@ Tool.Definition = {
 			},
 			apiKey = {
 				type = "string",
-				description = "Open Cloud API key to remember for every later upload. Only needed once.",
+				description = "An Open Cloud key to remember, only when the user has put it in the chat already. tart.key() is safer.",
 			},
 			allowSmall = {
 				type = "boolean",

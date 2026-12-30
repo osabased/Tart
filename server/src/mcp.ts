@@ -6,14 +6,14 @@ import type { CallToolResult, Tool, ToolAnnotations } from "@modelcontextprotoco
 import { log } from "./config.js";
 import { callWithLibs } from "./lib-ship.js";
 import { nextCallId, unsure, type AskedCall } from "./bridge/calls.js";
+import { askForKey, storeApiKey } from "./key.js";
 import type { CallLimits } from "./limits.js";
 import { luauFiles } from "./luau-files.js";
 import { LIB_NAME_RE, defaultLibStore, hashSource } from "./libs.js";
 import { RETRY_KEY, type ToolDefinition, type ToolResult } from "./protocol.js";
 import { settle } from "./postprocess.js";
-import { publish } from "./publish.js";
+import { ASKING, publish } from "./publish.js";
 import { whileTelling } from "./progress.js";
-import { storeApiKey } from "./upload.js";
 import { dataResult, errorResult, orError, textOf, textResult, withRevision } from "./results.js";
 import { RetryCache } from "./retry-cache.js";
 import { DEFAULT_MAX_RETURN_CHARS, defaultSpillStore } from "./spill.js";
@@ -22,7 +22,7 @@ import { contextOf, routeFor } from "./bridge/routing.js";
 import { errorsDuring } from "./bridge/game-errors.js";
 import { NO_PLACE, findWindows, joinToolName, splitToolName, withWindows, withoutWindows } from "./bridge/windows.js";
 import type { ProgressUpdate, Session } from "./bridge/session.js";
-import { CLOSE_TOOL, DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, PUBLISH_TOOL, SAVE_TOOL, STATUS_TOOL, SYNC_TOOL, serverTools } from "./server-tools.js";
+import { CLOSE_TOOL, DEFINE_TOOL, KEY_TOOL, LIBS_TOOL, OPEN_TOOL, PUBLISH_TOOL, SAVE_TOOL, STATUS_TOOL, SYNC_TOOL, serverTools } from "./server-tools.js";
 import { OpenedWindows } from "./studio/opened.js";
 import { findPlace } from "./studio/place-files.js";
 import { recorded } from "./studio/recording.js";
@@ -206,7 +206,8 @@ export function enhancedService(service: ToolService): ToolService {
 					return service.call(name, { ...place, discard: args.discard }, onProgress, limits);
 				});
 			}
-			if (name === PUBLISH_TOOL.name) return orError(async () => textResult(await whileTelling(onProgress, "publishing", () => publish(args))));
+			if (name === PUBLISH_TOOL.name) return orError(async () => textResult(await whileTelling(onProgress, "publishing", (say) => publish(args, say, limits?.signal))));
+			if (name === KEY_TOOL.name) return orError(async () => textResult(await whileTelling(onProgress, ASKING, () => askForKey(limits?.signal))));
 			if (name === SYNC_TOOL.name) {
 				return orError(() => {
 					const project = findServable(typeof args.project === "string" ? args.project : undefined);
@@ -292,7 +293,7 @@ async function callLocal(
 	try {
 		const { apiKey, ...withoutKey } = args;
 		// Stored here: it's the caller's secret, which Studio has no use for.
-		const stored = exposed.tool.name === "upload_image" && typeof apiKey === "string" && apiKey.trim() !== "" ? `[remembered the API key in ${storeApiKey(apiKey)}]` : undefined;
+		const stored = exposed.tool.name === "upload_image" && typeof apiKey === "string" && apiKey.trim() !== "" ? `[remembered the API key in ${await storeApiKey(apiKey)}]` : undefined;
 		if (stored && !args.file && !args.root) return textResult(stored);
 		const run = async (sent: Record<string, unknown>) => {
 			const reply = await callWithLibs(session, target, exposed.tool.name, sent, onProgress, limits, call);

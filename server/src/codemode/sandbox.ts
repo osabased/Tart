@@ -89,7 +89,7 @@ function renderLogArg(arg: unknown): string {
 }
 
 /** What `tart` has besides its tools. The names are the keys of `builtins` below. */
-export const TART_BUILTINS = ["status", "help", "search", "out", "places", "place", "open", "close", "save", "sync", "publish"] as const;
+export const TART_BUILTINS = ["status", "help", "search", "out", "places", "place", "open", "close", "save", "sync", "publish", "key"] as const;
 
 /** Gives a script `luau`, says when it is first looked at, and gets out of the way of one that sets its own. */
 const LEND_JS = `(json, told) => {
@@ -231,6 +231,7 @@ const builtins = {
 	},
 	...onWindow(),
 	publish: (options) => invoke("publish", options),
+	key: () => invoke("key"),
 };
 builtins.search = builtins.help;
 

@@ -9,11 +9,11 @@ export function isInside(folder: string, path: string): boolean {
 }
 
 /** Whoever reads it meanwhile gets the old one or the new one, and never half. */
-export function replaceFile(path: string, data: string | Buffer): void {
+export function replaceFile(path: string, data: string | Buffer, mode?: number): void {
 	mkdirSync(dirname(path), { recursive: true });
 	const staged = `${path}.${process.pid}.new`;
 	try {
-		writeFileSync(staged, data);
+		writeFileSync(staged, data, { mode });
 		renameSync(staged, path);
 	} finally {
 		rmSync(staged, { force: true });

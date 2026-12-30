@@ -12,6 +12,7 @@ Object.assign(process.env, { TART_HOME: home, TART_GIT: "off", ROBLOX_API_KEY: "
 
 const { serveHere, textOf } = await import("./harness.mjs");
 const { rojo } = await import("../dist/publish.js");
+const { KEY_PATH, person } = await import("../dist/key.js");
 Object.assign(rojo, { command: process.execPath, args: [join(import.meta.dirname, "fake-rojo.mjs")] });
 
 const file = join(home, "default.project.json");
@@ -20,12 +21,15 @@ const calls = () => (existsSync(asked) ? readFileSync(asked, "utf8").trim().spli
 
 let end;
 let run;
+let ask;
 before(async () => {
 	const { execute } = await serveHere({ after: (work) => (end = work) });
+	ask = async (code) => textOf(await execute({ code }));
 	run = async (options, on = "tart") => textOf(await execute({ code: `return ${on}.publish(${JSON.stringify({ project: home, ...options })})` }));
 });
 beforeEach(() => {
 	rmSync(asked, { force: true });
+	rmSync(KEY_PATH, { force: true });
 	Object.assign(process.env, { ROBLOX_API_KEY: "secret-key", ROJO_SAYS: "" });
 	project();
 });
@@ -43,14 +47,11 @@ test("uploads the project with the key, to the place asked for or the project's 
 	assert.deepEqual(calls(), [upload("12", "--universe_id", "34"), upload("56", "--universe_id", "78"), upload("12")]);
 });
 
-test("sends nothing without live, a place, a key, or a project that is a whole place", async () => {
+test("sends nothing without live, a place, or a project that is a whole place", async () => {
 	assert.match(await run({ placeId: 12 }), /Nothing was sent.*replace all of place 12.*live: true/);
 	assert.match(await run({ live: true }), /Which place\?/);
 	assert.match(await run({ placeId: "12 --cookie", live: true }), /placeId has to be a number/);
 	assert.match(await run({ placeId: 12, live: true }, 'tart.place("Shop")'), /not what a window has open/);
-	process.env.ROBLOX_API_KEY = "";
-	assert.match(await run({ placeId: 12, live: true }), /There is no Open Cloud key/);
-	process.env.ROBLOX_API_KEY = "secret-key";
 	project({}, "Folder");
 	assert.match(await run({ placeId: 12, live: true }), /doesn't build a whole place/);
 	writeFileSync(join(home, "default.rogen.json"), "{}");
@@ -64,4 +65,42 @@ test("says why Rojo failed, without the key", async () => {
 	const said = await run({ placeId: 12, live: true });
 	assert.match(said, /couldn't publish to place 12:[^]*<key>[^]*pass universeId/);
 	assert.doesNotMatch(said, /secret-key/);
+});
+
+test("asks the user for a key when there is none, keeps it for later, and sends nothing without one", async (t) => {
+	process.env.ROBLOX_API_KEY = "";
+	let given = "";
+	let says = { enabled: true, scopes: [{ name: "asset", operations: ["read", "write"] }, { name: "universe", operations: ["publish"] }] };
+	let asks = 0;
+	Object.assign(person, { canBeAsked: true, giveKey: async () => (asks++, given) });
+	t.mock.method(globalThis, "fetch", async () => Response.json(says));
+	const go = () => run({ placeId: 12, live: true });
+
+	assert.match(await go(), /closed the window without giving a key/);
+	given = "typed-key";
+	says = { ...says, enabled: false };
+	assert.match(await go(), /isn't valid or is turned off, so it wasn't saved/);
+	assert.deepEqual([calls(), existsSync(KEY_PATH)], [[], false]);
+
+	says = { ...says, enabled: true };
+	const said = await go();
+	assert.match(said, /^saved the Open Cloud key[^]*\npublished/);
+	assert.doesNotMatch(said, /typed-key/);
+	await go();
+	assert.equal(asks, 3);
+	assert.deepEqual(calls().map((args) => args[5]), ["typed-key", "typed-key"]);
+	if (process.platform === "win32") assert.doesNotMatch(readFileSync(KEY_PATH, "utf8"), /typed-key/);
+
+	// One put there by hand works, and doesn't stay readable.
+	writeFileSync(KEY_PATH, "by-hand\n");
+	await go();
+	assert.equal(calls().at(-1)[5], "by-hand");
+	if (process.platform === "win32") {
+		assert.doesNotMatch(readFileSync(KEY_PATH, "utf8"), /by-hand/);
+		writeFileSync(KEY_PATH, "windows:AAAA");
+		assert.match(await go(), /another Windows account or computer encrypted/);
+	}
+
+	says = { ...says, scopes: [] };
+	assert.match(await ask("return tart.key()"), /lacks asset:read, asset:write, universe:publish/);
 });

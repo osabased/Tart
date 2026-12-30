@@ -84,7 +84,7 @@ upload_image file=cp-badge
 ## Setup and quirks
 
 - Once per clone: `npm --prefix <tart>/openpencil-headless install`.
-- Uploading needs an Open Cloud key once. Best is for the user to save it in `~/.tart/roblox-api-key` or `ROBLOX_API_KEY` themselves, so it never enters the chat. If they paste one, store it with `upload_image apiKey=...` and tell them to rotate it. That replaces the saved key, which `tart.publish` uses too, so a game published with Tart needs a key that may do both.
+- Uploading needs an Open Cloud key once. `tart.key()` asks the user for it in a window, so it never enters the chat, and saves it encrypted for every project. On a Mac they save it in `~/.tart/roblox-api-key` themselves. If they paste one in the chat, store it with `upload_image apiKey=...` and tell them to rotate it. `tart.publish` uses the same key.
 - When an export comes out cropped, the wrong size or blank, or before changing `openpencil-headless/`, read [openpencil-notes.md](references/openpencil-notes.md).
 
 ## Canvas, pixel data only

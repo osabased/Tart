@@ -184,6 +184,11 @@ async function main(): Promise<void> {
 		process.exitCode = await runAssets(process.argv.slice(3));
 		return;
 	}
+	if (process.argv[2] === "key") {
+		const { askForKey } = await import("./key.js");
+		console.log(await askForKey());
+		return;
+	}
 	if (process.argv.includes("--stop-bridge")) {
 		loadOrCreateToken();
 		console.log(await stopBridge());

@@ -4,7 +4,8 @@ import { basename, dirname, extname, join, relative, resolve, sep } from "node:p
 import { config } from "./config.js";
 import { pictureSize } from "./image.js";
 import { isInside, replaceFile } from "./own-files.js";
-import { apiKey, awaitAsset, createAsset, FOR_A_SYNC, KEY_PATH, Refused, Unfinished, UnknownOutcome, type Operation, type Owner, type Upload } from "./upload.js";
+import { KEY_PATH, apiKey } from "./key.js";
+import { awaitAsset, createAsset, FOR_A_SYNC, Refused, Unfinished, UnknownOutcome, type Operation, type Owner, type Upload } from "./upload.js";
 
 /**
  * Uploads what a game keeps in its assets folder, and writes the Luau module that its code reads the ids from. A lock file
@@ -344,10 +345,10 @@ export async function syncAssets(asked: string, { check = false, say = () => {},
 	const sameAs = (key: string, sha256: string) => `${typeOf(key)} ${sha256}`;
 	const ids = new Map([...lock].map(([key, { sha256, id }]) => [sameAs(key, sha256), id]));
 	const toUpload = missing.filter(({ key, sha256 }) => !ids.has(sameAs(key, sha256)));
-	const key = toUpload.length > 0 ? apiKey() : undefined;
+	const key = toUpload.length > 0 ? await apiKey() : undefined;
 	if (toUpload.length > 0) {
 		if (!owner) throw new Error(`Nothing was uploaded: there is no owner for the assets. Put "creator": { "userId": 123 } or { "groupId": 123 } in ${join(folder, CONFIG)}, with your own id.`);
-		if (!key) throw new Error(`Nothing was uploaded: there is no Open Cloud key. Make one at https://create.roblox.com/dashboard/credentials that can read and write assets, and put it in ROBLOX_API_KEY or ${KEY_PATH}.`);
+		if (!key) throw new Error(`Nothing was uploaded: there is no Open Cloud key. On Windows, run this same index.js with \`key\` in place of \`assets\` to be asked for one in a window. Elsewhere, make one at https://create.roblox.com/dashboard/credentials that can read and write assets, and put it in ROBLOX_API_KEY or ${KEY_PATH}.`);
 		const video = toUpload.find(({ key }) => typeOf(key) === "Video");
 		// https://create.roblox.com/docs/ui/video-frames
 		if (video && videoPrice === undefined) throw new Error(`Nothing was uploaded: ${video.key} is a video, and Roblox takes 2,000 Robux for each. If you want to pay that, put "videoPrice": 2000 in ${join(folder, CONFIG)}.`);

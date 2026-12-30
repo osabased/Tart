@@ -324,6 +324,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				return reply;
 			}
 
+			if (base === "key") return callTool(base, base, args, limits);
 			if (base === "publish") {
 				if (place !== undefined) throw new Error("publish sends a project's files, not what a window has open. Call it on tart itself: tart.publish({project, placeId, live})");
 				return callTool(base, base, args, limits);

@@ -107,7 +107,7 @@ export const PUBLISH_TOOL: Tool = {
 	name: "publish",
 	description:
 		"Publishes a Rojo project to a place on Roblox with `rojo upload`, live for its players. It sends what the project's files build, not what is open in Studio, and replaces the whole place with it. " +
-		"Do it only when the user asked for it. Needs an Open Cloud key that may publish the game. In `execute`: `tart.publish({placeId: 123, live: true})`.",
+		"Do it only when the user asked for it. Needs an Open Cloud key that may publish the game, and asks the user for one in a window when none is saved. In `execute`: `tart.publish({placeId: 123, live: true})`.",
 	inputSchema: {
 		type: "object",
 		properties: {
@@ -120,7 +120,16 @@ export const PUBLISH_TOOL: Tool = {
 	annotations: { title: "Publish a Rojo project to Roblox", destructiveHint: true, openWorldHint: true },
 };
 
+export const KEY_TOOL: Tool = {
+	name: "key",
+	description:
+		"Opens a window on the user's screen that asks for their Roblox Open Cloud key, and waits for them. Uploads and `publish` need it. One key, saved encrypted, serves every project. The key never comes back to you, so don't ask for it in the chat. " +
+		"`publish` opens the window by itself when there is no key. Call this for a first upload, or to replace a key that Roblox refuses. In `execute`: `tart.key()`.",
+	inputSchema: { type: "object", properties: {} },
+	annotations: { title: "Ask the user for a Roblox key", openWorldHint: true },
+};
+
 /** In the order they are listed. */
-export const serverTools: readonly Tool[] = [STATUS_TOOL, DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, CLOSE_TOOL, SAVE_TOOL, SYNC_TOOL, PUBLISH_TOOL];
+export const serverTools: readonly Tool[] = [STATUS_TOOL, DEFINE_TOOL, LIBS_TOOL, OPEN_TOOL, CLOSE_TOOL, SAVE_TOOL, SYNC_TOOL, PUBLISH_TOOL, KEY_TOOL];
 /** Served by the Tart server itself, so they are listed even while no Studio is connected. */
 export const SERVER_TOOLS: ReadonlySet<string> = new Set(serverTools.map(({ name }) => name));

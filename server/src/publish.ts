@@ -2,12 +2,14 @@
 
 import { execFile } from "node:child_process";
 import { basename, dirname } from "node:path";
+import { apiKey, askForKey, howToSave } from "./key.js";
 import { readJsonc } from "./rojo.js";
 import { findServable } from "./studio/serving.js";
-import { KEY_PATH, apiKey } from "./upload.js";
 
 /** Tests stand in for it. */
 export const rojo = { command: "rojo", args: [] as string[], uploadsWithinMs: 15 * 60_000 };
+
+export const ASKING = "waiting for the user to give a Roblox key in the window that opened";
 
 function idOf(name: string, asked: unknown, fromProject: unknown): string | undefined {
 	const id = asked ?? fromProject;
@@ -16,7 +18,7 @@ function idOf(name: string, asked: unknown, fromProject: unknown): string | unde
 	return String(id);
 }
 
-export async function publish({ project: asked, placeId, universeId, live }: Record<string, unknown>): Promise<string> {
+export async function publish({ project: asked, placeId, universeId, live }: Record<string, unknown>, say: (what: string) => void = () => {}, signal?: AbortSignal): Promise<string> {
 	const project = findServable(typeof asked === "string" ? asked : undefined, undefined, "tart.publish")?.config;
 	if (!project) throw new Error('There is no Rojo project in the folder this chat was started in, or above it. Name one: tart.publish({project: "C:/my/game", ...})');
 	if (/\.rogen\.json$/i.test(project)) throw new Error(`${project} is a Rogen project, whose .project.json may be out of date. Have Rogen write it anew, then name that file as \`project\``);
@@ -32,8 +34,14 @@ export async function publish({ project: asked, placeId, universeId, live }: Rec
 		throw new Error(`Nothing was sent. This would replace all of place ${place}, live for its players, with what ${project} builds. What only Studio has, such as a map that isn't in the files, would be gone from it. Ask the user, then pass live: true`);
 	}
 	// Without one, Rojo would sign in as whoever uses Studio here.
-	const key = apiKey();
-	if (!key) throw new Error(`There is no Open Cloud key. Ask the user to save one in ${KEY_PATH} or ROBLOX_API_KEY themselves. It has to be allowed to publish this game: universe:publish, or universe-places:write for a Rojo before 7.8`);
+	let key = await apiKey();
+	let saved = "";
+	if (!key) {
+		say(ASKING);
+		saved = `${await askForKey(signal)}\n`;
+		key = (await apiKey())!;
+		say("publishing");
+	}
 
 	// The underscores are what every version takes.
 	const args = [...rojo.args, "upload", project, "--asset_id", place, "--api_key", key, ...(universe ? ["--universe_id", universe] : [])];
@@ -45,8 +53,9 @@ export async function publish({ project: asked, placeId, universeId, live }: Rec
 			const said = (stderr || stdout || "it said nothing").replaceAll(key, "<key>").trim();
 			if (err.killed) return fail(new Error(`rojo upload was stopped after ${rojo.uploadsWithinMs / 60_000} minutes, and place ${place} may have been published all the same. Look at its version history before trying again:\n${said}`));
 			const hint = /--universe_id must be/.test(said) ? `\nThis Rojo needs the game's id too: pass universeId, which is game.GameId in Studio, or put "gameId" in ${basename(project)}` : "";
-			fail(new Error(`rojo couldn't publish to place ${place}:\n${said}${hint}`));
+			const refused = /invalid api key|unauthorized|forbidden|permission|scope|\b40[13]\b/i.test(said) ? `\nThe key needs universe:publish for this game, or universe-places:write with a Rojo before 7.8. The user can add that to the key they have. For another key: ${howToSave()}` : "";
+			fail(new Error(`rojo couldn't publish to place ${place}:\n${said}${hint}${refused}`));
 		});
 	});
-	return `published ${project} to https://www.roblox.com/games/${place}`;
+	return `${saved}published ${project} to https://www.roblox.com/games/${place}`;
 }

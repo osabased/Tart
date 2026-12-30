@@ -244,7 +244,7 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. The contact sheets in `views` go after 30 days. |
 | `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. |
-| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for [`assets`](#assets-from-files), and for `upload_image` where Studio can't upload by itself. It needs to read and write assets. For `tart.publish` it needs `universe:publish` for the game, on a key of a user and not a group, or `universe-places:write` with Rojo before 7.8. |
+| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key. On Windows you're asked for it in a window when you first publish, and `tart.key()` opens that window at any other time. It is saved encrypted and works for every project. On a Mac, put it in the file yourself. It is used for [`assets`](#assets-from-files), and for `upload_image` where Studio can't upload by itself. It needs to read and write assets. For `tart.publish` it needs `universe:publish` for the game, on a key of a user and not a group, or `universe-places:write` with Rojo before 7.8. |
 | `ROBLOX_GROUP_ID` | none | `upload_image` uploads to this group instead of your account. |
 
 <details>

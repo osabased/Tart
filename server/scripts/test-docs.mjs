@@ -149,8 +149,8 @@ test("the JavaScript examples in the docs run", async (t) => {
 	);
 	assert.ok(examples.length > 3, "found no examples");
 	const box = await sandbox();
-	// An example must not open the real Studio, nor leave a real Rojo server.
-	const client = startClient(box, { env: { TART_DISABLED_TOOLS: "open,sync" } });
+	// An example must not open the real Studio, leave a real Rojo server, publish a place, or ask whoever is here for a key.
+	const client = startClient(box, { env: { TART_DISABLED_TOOLS: "open,sync,publish,key" } });
 	t.after(async () => {
 		await client.stop();
 		box.remove();
