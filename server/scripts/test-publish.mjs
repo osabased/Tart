@@ -1,6 +1,7 @@
 // tart.publish: what it hands to `rojo upload`, and when it sends nothing.
 
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -50,8 +51,12 @@ test("uploads the project with the key, to the place asked for or the project's 
 test("sends nothing without live, a place, or a project that is a whole place", async () => {
 	assert.match(await run({ placeId: 12 }), /Nothing was sent.*replace all of place 12.*live: true/);
 	assert.match(await run({ live: true }), /Which place\?/);
-	assert.match(await run({ placeId: "12 --cookie", live: true }), /placeId has to be a number/);
-	assert.match(await run({ placeId: 12, live: true }, 'tart.place("Shop")'), /not what a window has open/);
+	assert.match(await run({ placeId: "12 --cookie", live: true }), /can't take placeId/);
+	project({ placeId: "12 --cookie" });
+	assert.match(await run({ live: true }), /placeId has to be a number/);
+	project({ placeId: 56 });
+	assert.match(await run({ placeid: 12, live: true }), /has no "placeid"/);
+	assert.match(await run({ placeId: 12, live: true }, 'tart.place("Shop")'), /nothing to do with a window/);
 	project({}, "Folder");
 	assert.match(await run({ placeId: 12, live: true }), /doesn't build a whole place/);
 	writeFileSync(join(home, "default.rogen.json"), "{}");
@@ -90,6 +95,9 @@ test("asks the user for a key when there is none, keeps it for later, and sends 
 	assert.equal(asks, 3);
 	assert.deepEqual(calls().map((args) => args[5]), ["typed-key", "typed-key"]);
 	if (process.platform === "win32") assert.doesNotMatch(readFileSync(KEY_PATH, "utf8"), /typed-key/);
+	// Another process has to open what this one locked.
+	const elsewhere = `process.stdout.write(await (await import(${JSON.stringify(new URL("../dist/key.js", import.meta.url).href)})).apiKey())`;
+	assert.equal(execFileSync(process.execPath, ["--input-type=module", "-e", elsewhere], { encoding: "utf8" }), "typed-key");
 
 	// One put there by hand works, and doesn't stay readable.
 	writeFileSync(KEY_PATH, "by-hand\n");

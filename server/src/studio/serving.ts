@@ -52,12 +52,12 @@ export function isWorktree(project: string): boolean {
 }
 
 /** The project that `asked` means to a client in `folder`, or the nearest one there or above. Its files may never have been written: Rogen does that as it serves. */
-export function findServable(asked?: string, folder = process.cwd(), by = "tart.sync"): Project | undefined {
+export function findServable(asked?: string, folder = process.cwd()): Project | undefined {
 	const inFolder = (at: string) => [ROGEN, ROJO].map((name) => join(at, name)).find((path) => existsSync(path));
 	const tools = process.env.PATH;
 	if (asked !== undefined) {
 		const path = resolve(folder, asked);
-		if (/^[\\/]{2}/.test(path)) throw new Error(`"${asked}" is on the network, and ${by} takes projects of this computer`);
+		if (/^[\\/]{2}/.test(path)) throw new Error(`"${asked}" is on the network, and Tart takes projects of this computer`);
 		const found = existsSync(path) && statSync(path).isDirectory() ? inFolder(path) : /\.(project|rogen)\.json$/i.test(path) && existsSync(path) ? path : undefined;
 		if (!found) throw new Error(`There is no Rojo or Rogen project at ${path}`);
 		return { config: found, tools };

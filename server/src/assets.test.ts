@@ -304,7 +304,7 @@ test("without an owner, a key or a yes to a video's price nothing is uploaded, a
 
 	delete process.env.ROBLOX_API_KEY;
 	using keyless = game({ "assets/z.png": "z" });
-	await assert.rejects(keyless.sync(), /ROBLOX_API_KEY or .*roblox-api-key/);
+	await assert.rejects(keyless.sync(), /no Open Cloud key.*ROBLOX_API_KEY/);
 });
 
 test("a file over Roblox's limits isn't sent", async (t) => {

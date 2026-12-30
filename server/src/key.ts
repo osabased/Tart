@@ -56,7 +56,8 @@ function checked(key: string): string {
 	return key;
 }
 
-let known: { locked: string; key: string } | undefined;
+/** Opened once for all who ask, as each time takes Windows a third of a second. */
+let known: { saved: string; key: Promise<string> } | undefined;
 
 export async function apiKey(): Promise<string | undefined> {
 	const given = process.env.ROBLOX_API_KEY?.trim();
@@ -68,26 +69,38 @@ export async function apiKey(): Promise<string | undefined> {
 		await storeApiKey(checked(saved));
 		return saved;
 	}
-	if (known?.locked !== saved) {
-		const key = await unlock(saved.slice(LOCKED.length)).catch(() => {
+	if (known?.saved !== saved) {
+		const key = unlock(saved.slice(LOCKED.length)).then(checked, () => {
+			known = undefined;
 			throw new Error(`the saved Open Cloud key can't be read: another Windows account or computer encrypted ${KEY_PATH}. ${howToSave()}`);
 		});
-		known = { locked: saved, key: checked(key) };
+		known = { saved, key };
 	}
-	return known!.key;
+	return known.key;
 }
 
 /** Remembers a key for every later upload. */
 export async function storeApiKey(key: string): Promise<string> {
 	const plain = checked(key.trim());
-	replaceFile(KEY_PATH, canLock ? LOCKED + (await lock(plain)).trim() : plain, 0o600);
+	const saved = canLock ? LOCKED + (await lock(plain)).trim() : plain;
+	replaceFile(KEY_PATH, saved, 0o600);
+	known = { saved, key: Promise.resolve(plain) };
 	return KEY_PATH;
 }
 
 export const howToSave = () =>
-	person.canBeAsked
-		? "Call tart.key(), or run Tart's index.js with `key`: a window asks the user for it. Never ask for a key in the chat"
-		: `Ask the user to make one at ${CREDENTIALS} and save it in ${KEY_PATH} themselves. Never ask for a key in the chat`;
+	`${person.canBeAsked ? "Call tart.key(), or run Tart's index.js with `key`: a window asks the user for it" : `Ask the user to make one at ${CREDENTIALS} and save it in ${KEY_PATH}`}, or set ROBLOX_API_KEY. Never ask for a key in the chat`;
+
+export const ASKING = "waiting for the user to give a Roblox key in the window that opened";
+
+/** The saved key, or a new one from the person, with what there is to say of it. */
+export async function keyOrAsk(say: (what: string) => void, signal?: AbortSignal): Promise<{ key: string; news?: string }> {
+	const key = await apiKey();
+	if (key) return { key };
+	say(ASKING);
+	const news = await askForKey(signal);
+	return { key: (await apiKey())!, news };
+}
 
 /** Has the person give a key, and says what Roblox makes of it. */
 export async function askForKey(signal?: AbortSignal): Promise<string> {

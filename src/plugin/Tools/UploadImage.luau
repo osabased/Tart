@@ -21,8 +21,6 @@ Tool.Definition = {
 		.. "name of a PNG tart.Render already wrote under ~/.tart/images, or `root`, a dotted "
 		.. "path to an ImageLabel/ImageButton showing an EditableImage (or the EditableImage "
 		.. "itself). `owner` is the Studio user by default; pass a group id to upload there. "
-		.. "When it says there is no Open Cloud key, call tart.key(), which asks the user for one in "
-		.. "a window. "
 		.. "Moderation runs after upload, so the id is usable at once and the picture appears a "
 		.. "little later. Images must be 4096px on the long side (Roblox downsamples; small "
 		.. "uploads look blurry) unless allowSmall is set. Every id is remembered in "

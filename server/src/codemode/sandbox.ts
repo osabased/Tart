@@ -211,7 +211,8 @@ async function answerOf(id) {
 
 /** What is asked of a window and served by Tart itself. */
 const ON_WINDOW = ["close", "save", "sync"];
-const onWindow = (place) => Object.fromEntries(ON_WINDOW.map((name) => [name, (options) => invoke(name, options, place)]));
+/** Those too, for the refusal of one that is called on a window. */
+const onWindow = (place) => Object.fromEntries([...ON_WINDOW, "publish", "key"].map((name) => [name, (options) => invoke(name, options, place)]));
 const optionsOf = (options) => (options && typeof options === "object" ? options : {});
 const builtins = {
 	status: () => invoke("tart_status"),
@@ -230,8 +231,6 @@ const builtins = {
 		return bind(handle, text);
 	},
 	...onWindow(),
-	publish: (options) => invoke("publish", options),
-	key: () => invoke("key"),
 };
 builtins.search = builtins.help;
 
@@ -243,7 +242,7 @@ const missed = [];
 
 function bind(place, text) {
 	const named = () => place || "tart";
-	const own = place ? { ...builtins, name: place, text, ...onWindow(place), publish: (options) => invoke("publish", options, place) } : builtins;
+	const own = place ? { ...builtins, name: place, text, ...onWindow(place) } : builtins;
 	const names = () => [...(place ? ON_WINDOW : Object.keys(builtins)), ...new Set(Object.values(tools))];
 	const handle = new Proxy({}, {
 		ownKeys: names,

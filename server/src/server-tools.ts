@@ -124,7 +124,7 @@ export const KEY_TOOL: Tool = {
 	name: "key",
 	description:
 		"Opens a window on the user's screen that asks for their Roblox Open Cloud key, and waits for them. Uploads and `publish` need it. One key, saved encrypted, serves every project. The key never comes back to you, so don't ask for it in the chat. " +
-		"`publish` opens the window by itself when there is no key. Call this for a first upload, or to replace a key that Roblox refuses. In `execute`: `tart.key()`.",
+		"Call this for a first upload, or to replace a key that Roblox refuses. In `execute`: `tart.key()`.",
 	inputSchema: { type: "object", properties: {} },
 	annotations: { title: "Ask the user for a Roblox key", openWorldHint: true },
 };

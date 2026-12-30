@@ -8,7 +8,7 @@ import type { ProgressUpdate } from "../bridge/session.js";
 import { RequestLimits, untilAborted, type CallLimits } from "../limits.js";
 import { withoutServerParams } from "../query.js";
 import { errorResult, withoutRevision } from "../results.js";
-import { SERVER_TOOLS } from "../server-tools.js";
+import { SERVER_TOOLS, serverTools } from "../server-tools.js";
 import { Deadline } from "./deadline.js";
 import { QuickJsExecutor, type CodeExecutor, type InvokeResult, type Returned } from "./executor.js";
 import { withErrorHint } from "./error-hints.js";
@@ -74,6 +74,7 @@ interface Target {
 
 type Ask = (handle: string) => string;
 
+const WINDOWLESS = new Set(["publish", "key"]);
 const NO_WINDOWS: Windows = { open: [], returning: [], settlesAt: 0 };
 
 function handlesOf(windows: readonly OpenWindow[]): string {
@@ -324,9 +325,14 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				return reply;
 			}
 
-			if (base === "key") return callTool(base, base, args, limits);
-			if (base === "publish") {
-				if (place !== undefined) throw new Error("publish sends a project's files, not what a window has open. Call it on tart itself: tart.publish({project, placeId, live})");
+			const served = serverTools.find(({ name }) => name === base);
+			if (served) {
+				// The window is found below.
+				const problem = findArgumentProblem(served, served.inputSchema.required?.includes("place") ? { place: "", ...args } : args);
+				if (problem) throw new Error(`tart.${base} ${problem}. Use ${signatureOf(served)}`);
+			}
+			if (WINDOWLESS.has(base)) {
+				if (place !== undefined) throw new Error(`tart.${base} has nothing to do with a window: publish sends a project's files, and a key is for every project. Call it on tart itself`);
 				return callTool(base, base, args, limits);
 			}
 

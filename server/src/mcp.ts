@@ -6,13 +6,13 @@ import type { CallToolResult, Tool, ToolAnnotations } from "@modelcontextprotoco
 import { log } from "./config.js";
 import { callWithLibs } from "./lib-ship.js";
 import { nextCallId, unsure, type AskedCall } from "./bridge/calls.js";
-import { askForKey, storeApiKey } from "./key.js";
+import { ASKING, askForKey, storeApiKey } from "./key.js";
 import type { CallLimits } from "./limits.js";
 import { luauFiles } from "./luau-files.js";
 import { LIB_NAME_RE, defaultLibStore, hashSource } from "./libs.js";
 import { RETRY_KEY, type ToolDefinition, type ToolResult } from "./protocol.js";
 import { settle } from "./postprocess.js";
-import { ASKING, publish } from "./publish.js";
+import { publish } from "./publish.js";
 import { whileTelling } from "./progress.js";
 import { dataResult, errorResult, orError, textOf, textResult, withRevision } from "./results.js";
 import { RetryCache } from "./retry-cache.js";
