@@ -7,6 +7,7 @@
 local HttpService = game:GetService("HttpService")
 
 local Bridge = require(script.Parent.Parent.Bridge)
+local Names = require(script.Parent.Parent.Exec.Names)
 local Reply = require(script.Parent.Parent.Exec.Reply)
 
 type Result = Reply.Result
@@ -58,14 +59,10 @@ local function renderEntry(script: string, entry: { [string]: any }): string
 end
 
 local function render(entries: { [string]: any }): string
-	local scripts: { string } = {}
-	for script in entries do
-		table.insert(scripts, script)
-	end
+	local scripts: { string } = Names.Sorted(entries)
 	if #scripts == 0 then
 		return "the ledger is empty for this place"
 	end
-	table.sort(scripts)
 	local lines: { string } = { `{#scripts} script(s) in the ledger, updatedAt left out:` }
 	for _, script in scripts do
 		table.insert(lines, renderEntry(script, entries[script]))

@@ -1,4 +1,5 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { RETRY_KEY } from "./protocol.js";
 
 const strings = { type: "array", items: { type: "string" }, minItems: 1, maxItems: 32 };
 const properties = {
@@ -16,8 +17,11 @@ const ROUTING = {
 	player: { type: "integer", description: "Test client, 1-based." },
 };
 
+/** Accepted by every tool that can use them: they matter to retries, not to writing a call. */
+export const RETRY_PARAMS = [RETRY_KEY, "ifRevision"] as const;
+
 /** What the server itself reads from a call to any tool, so no tool's own arguments need to include them. */
-export const SERVER_PARAMS: ReadonlySet<string> = new Set([...Object.keys(ROUTING), "retryKey", "ifRevision"]);
+export const SERVER_PARAMS: ReadonlySet<string> = new Set([...Object.keys(ROUTING), ...RETRY_PARAMS]);
 
 export function withoutServerParams(args: Record<string, unknown>): Record<string, unknown> {
 	return Object.fromEntries(Object.entries(args).filter(([key]) => !SERVER_PARAMS.has(key)));

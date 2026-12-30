@@ -10,7 +10,10 @@ local EitherWay = require(script.Parent.Parent.Exec.EitherWay)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 local Tables = require(script.Parent.Tables)
 
-local Runtime = {}
+local Runtime = {
+	-- What a part reports when an event has noted what went wrong.
+	EVENT_FAILED = "event failed",
+}
 
 export type Event = {
 	at: number,

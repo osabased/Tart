@@ -5,7 +5,7 @@ import type { ToolDefinition } from "../protocol.js";
 import { Playtests } from "./playtests.js";
 import type { FilesNow } from "./ready.js";
 import { Session, type Connection } from "./session.js";
-import { handleFor, sanitizeName, type ReturningWindow, type Windows } from "./windows.js";
+import { handleFor, joinToolName, sanitizeName, splitToolName, type ReturningWindow, type Windows } from "./windows.js";
 
 export interface ExposedTool {
 	/** The name the MCP client sees — bare, or place-prefixed when 2+ places are known. */
@@ -140,7 +140,7 @@ export class SessionRegistry extends EventEmitter {
 
 	/** Takes a name from the listing, or `<handle>__<tool>`, which means the same window however many are open. */
 	resolve(name: string): ExposedTool | undefined {
-		const [handle, base] = name.split("__");
+		const { prefix: handle, base } = splitToolName(name);
 		for (const exposed of this.exposed.values()) {
 			if (exposed.session && exposed.tool.name === base && this.handleOf(exposed.session) === handle) return exposed;
 		}
@@ -149,15 +149,15 @@ export class SessionRegistry extends EventEmitter {
 
 	/** When whichever window `name` means will have come back by. In the past if it isn't on its way. */
 	expectedBy(name: string): number {
-		const [prefix, base] = name.split("__");
-		const back = [...this.returning.values()].filter((window) => (base === undefined ? window.prefix === "" : window.handle === prefix || window.prefix === prefix));
+		const { prefix } = splitToolName(name);
+		const back = [...this.returning.values()].filter((window) => (prefix === "" ? window.prefix === "" : window.handle === prefix || window.prefix === prefix));
 		return Math.max(this.settlesAt, ...back.map(({ until }) => until));
 	}
 
 	windows(): Windows {
 		const prefixes = new Map<string, string>();
-		for (const { exposedName, session, tool } of this.exposed.values()) {
-			if (session) prefixes.set(session.sessionId, exposedName.slice(0, -tool.name.length).replace(/__$/, ""));
+		for (const { exposedName, session } of this.exposed.values()) {
+			if (session) prefixes.set(session.sessionId, splitToolName(exposedName).prefix);
 		}
 		const open = [...this.sessions.values()]
 			.sort((a, b) => a.placeId.localeCompare(b.placeId) || a.sessionId.localeCompare(b.sessionId))
@@ -169,6 +169,12 @@ export class SessionRegistry extends EventEmitter {
 			}));
 		const now = Date.now();
 		return { open, returning: [...this.returning.values()].filter(({ until }) => until > now), settlesAt: this.settlesAt };
+	}
+
+	/** The edit session behind any session, which is where tool names and peers both live. */
+	ownerOf(session: Session): Session | undefined {
+		if (session.role === "plugin") return session;
+		return session.linkId ? this.get(session.linkId) : undefined;
 	}
 
 	windowNamed(handle: string): Session | undefined {
@@ -220,7 +226,7 @@ export class SessionRegistry extends EventEmitter {
 			for (const tool of toolsByName) {
 				// Internal tools are still callable through tool/invoke; they just aren't offered.
 				if (tool.tags?.internal) continue;
-				const exposedName = prefix ? `${prefix}__${tool.name}` : tool.name;
+				const exposedName = joinToolName(prefix ?? "", tool.name);
 				const fingerprint = JSON.stringify(tool, sortedKeys);
 				const exposed: ExposedTool = {
 					exposedName,

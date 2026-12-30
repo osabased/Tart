@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { extname, relative, resolve } from "node:path";
 import type { LuauPayload } from "./codemode/luau-history.js";
+import { isInside } from "./own-files.js";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
 const MAX_REMEMBERED = 20;
@@ -53,10 +54,6 @@ export class LuauFiles {
 		const path = reference.trim().slice(1);
 		const refuse = (why: string) => new Error(`Can't read "${path}": ${why}. "@path" takes a .luau or .lua file of up to ${MAX_FILE_BYTES / 1024 / 1024} MB inside ${this.folder}.`);
 		const isLuau = (file: string) => /^\.luau?$/i.test(extname(file));
-		const isInside = (folder: string, file: string) => {
-			const way = relative(folder, file);
-			return way !== "" && way !== ".." && !way.startsWith(`..${sep}`) && !isAbsolute(way);
-		};
 		const asked = resolve(this.folder, path);
 		// Before the disk is touched: only looking at a network path already signs in to it.
 		if (!isInside(resolve(this.folder), asked)) throw refuse("it is outside that folder");

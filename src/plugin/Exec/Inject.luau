@@ -31,6 +31,8 @@ local INJECTION_DENIED = "Studio won't let Tart create scripts, so run_luau can'
 local function bareNames(source: string): { string }
 	local bare: { string } = {}
 	for name in Inject.Names do
+		-- Most aren't in it at all, and the patterns below are slow to find that out.
+		if not string.find(source, name, 1, true) then continue end
 		local word = `%f[%w_]{name}%f[^%w_]`
 		if string.find(source, word) and not string.find(source, `{word}%s*=[^=]`) then table.insert(bare, name) end
 	end

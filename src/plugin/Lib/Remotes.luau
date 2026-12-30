@@ -17,6 +17,7 @@ local Invokes = require(script.Parent.Invokes)
 local Path = require(script.Parent.Parent.Path)
 local Query = require(script.Parent.Query)
 local Failure = require(script.Parent.Parent.Exec.Failure)
+local Names = require(script.Parent.Parent.Exec.Names)
 local Serialize = require(script.Parent.Parent.Exec.Serialize)
 
 local Remotes = {}
@@ -175,10 +176,14 @@ local function forgetRoot(root: Instance)
 	roots[root] = nil
 end
 
+local function isRemote(instance: Instance): boolean
+	return instance:IsA("RemoteEvent") or instance:IsA("UnreliableRemoteEvent") or instance:IsA("RemoteFunction")
+end
+
 -- Returns nil once the remote is being watched, or why it can't be.
 function Remotes.Watch(remote: Instance): string?
 	local isFunction = remote:IsA("RemoteFunction")
-	if not isFunction and not remote:IsA("RemoteEvent") and not remote:IsA("UnreliableRemoteEvent") then
+	if not isRemote(remote) then
 		return `{remote:GetFullName()} is a {remote.ClassName}, not a remote`
 	end
 	if Handover.IsOurs(remote) then
@@ -205,8 +210,7 @@ end
 
 local function named(paths: { string }): string
 	table.sort(paths)
-	local shown = table.concat(paths, ", ", 1, math.min(#paths, MAX_NAMED))
-	return if #paths > MAX_NAMED then `{shown} and {#paths - MAX_NAMED} more` else shown
+	return Names.Some(paths, MAX_NAMED)
 end
 
 -- What a reader of the calls would otherwise get wrong. `root` limits it to the remotes under it.
@@ -252,6 +256,7 @@ function Remotes.WatchAll(root: Instance): (number, string?)
 	if not roots[root] then
 		roots[root] = {
 			root.DescendantAdded:Connect(function(descendant: Instance)
+				if not isRemote(descendant) then return end
 				-- Lets the code that made it connect first.
 				task.defer(function()
 					if roots[root] and descendant:IsDescendantOf(root) then
@@ -266,8 +271,8 @@ function Remotes.WatchAll(root: Instance): (number, string?)
 	end
 
 	local found = 0
-	for _, descendant in root:GetDescendants() do
-		if not Remotes.Watch(descendant) then
+	for _, remote in root:QueryDescendants("RemoteEvent, UnreliableRemoteEvent, RemoteFunction") do
+		if not Remotes.Watch(remote) then
 			found += 1
 		end
 	end

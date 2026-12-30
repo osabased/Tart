@@ -320,11 +320,8 @@ local function findLag(player: number): (string, boolean)
 				action = "find lag", context = context, player = if context == "client" then player else nil,
 				seconds = LAG_SECONDS, startsAt = startsAt,
 			}, LAG_SECONDS + 60)
-			if reached and not result.isError then
-				sides[context] = result.structuredContent
-			else
-				problem = `couldn't measure the {context}: {if reached then Reply.Texts(result)[1] else tostring(result)}`
-			end
+			local why = Reply.Problem(reached, result)
+			if why then problem = `couldn't measure the {context}: {why}` else sides[context] = result.structuredContent end
 			left -= 1
 			if left == 0 then both.Open() end
 		end)

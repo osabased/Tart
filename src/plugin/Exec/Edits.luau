@@ -33,6 +33,11 @@ function Edits.LineEnds(text: string, isWindows: boolean): string
 	return if isWindows then (string.gsub(plain, "\n", "\r\n")) else plain
 end
 
+-- Line endings and a trailing newline are the editor's business, not a real difference. The server hashes files like this.
+function Edits.Normalise(source: string): string
+	return (string.gsub(Edits.LineEnds(source, false), "%s+$", ""))
+end
+
 -- Where a new text ended up, as its first and last character. The last is before the first when it is empty.
 export type Span = { first: number, last: number }
 

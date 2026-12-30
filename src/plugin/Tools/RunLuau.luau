@@ -8,6 +8,7 @@
 
 local RunService = game:GetService("RunService")
 
+local Arguments = require(script.Parent.Parent.Exec.Arguments)
 local Buffer = require(script.Parent.Parent.Log.Buffer)
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
 local excerpt = require(script.Parent.Parent.Log.Excerpt)
@@ -46,17 +47,8 @@ Tool.Definition = {
 				description = "Luau source. Runs as a function body, so `return` works and is how "
 					.. "you get a value back.",
 			},
-			context = {
-				type = "string",
-				description = "Which DataModel. Defaults to plugin.",
-				enum = { "plugin", "server", "client" },
-			},
-			player = {
-				type = "integer",
-				description = "Which test client, 1-based. Only meaningful with context client.",
-				minimum = 1,
-				maximum = 8,
-			},
+			context = Arguments.context,
+			player = Arguments.player,
 			vm = {
 				type = "string",
 				description = "Leave out. plugin, in a playtest, is for work only Studio may do, and "
@@ -166,7 +158,7 @@ local function run(arguments: Arguments): Result
 		return structuredOnly
 	end
 
-	local parts = { if ok then `returned: {rendered}` else `error: {rendered}` }
+	local parts = { if ok then Reply.Returned(rendered) else `error: {rendered}` }
 	if ok and outcome.note then parts[1] ..= `\nnote: {outcome.note}` end
 	if #cappedLines > 0 then
 		-- Studio logs everything to one place, so a noisy game script can land in here too.

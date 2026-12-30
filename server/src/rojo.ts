@@ -1,10 +1,13 @@
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
+import { TartError } from "./bridge/calls.js";
+import { log } from "./config.js";
+import { TartErrorCode } from "./protocol.js";
 
 /** The names from the service down: a name can hold a dot, so a dotted path can't be taken apart again. */
 export type Names = string[];
 
-export function isNames(value: unknown): value is Names {
+function isNames(value: unknown): value is Names {
 	return Array.isArray(value) && value.every((name) => typeof name === "string");
 }
 
@@ -41,7 +44,7 @@ function normalize(text: string): string {
 	return text.replace(/\r\n/g, "\n").replace(/\s+$/, "");
 }
 
-export const isSameText = (a: string, b: string): boolean => normalize(a) === normalize(b);
+const isSameText = (a: string, b: string): boolean => normalize(a) === normalize(b);
 
 const MODULE_SUFFIXES = [".luau", ".lua"];
 const SUFFIXES: Record<string, string[]> = {
@@ -259,4 +262,39 @@ export function rojoMap(path: string | undefined): RojoMap | string {
 	} catch (err) {
 		return `couldn't read ${path}: ${(err as Error).message}`;
 	}
+}
+
+function requireMap(project: string | undefined): RojoMap {
+	const map = rojoMap(project);
+	if (typeof map === "string") throw new TartError(TartErrorCode.InvalidRequest, map);
+	return map;
+}
+
+/** Answers the plugin's `source/drift`. */
+export function driftOf(project: string | undefined, { scripts, root }: { scripts?: ScriptHash[]; root?: unknown }): Record<string, unknown> {
+	const map = requireMap(project);
+	const known = (scripts ?? []).filter((entry) => isNames(entry?.path) && typeof entry?.hash === "number");
+	return { projectPath: map.projectPath, ...map.compare(known, isNames(root) ? root : []) };
+}
+
+/**
+ * Answers the plugin's `source/write`: writes a script's file on disk -- the one Rojo syncs it from -- so an applied fix
+ * lands in the repo, not just in Studio. Refuses anything Rojo doesn't manage: that file is someone else's, and Studio is
+ * the only copy anyway.
+ */
+export function writeSource(project: string | undefined, { path, className, source, base, isRestore }: { path?: unknown; className?: unknown; source?: unknown; base?: unknown; isRestore?: unknown }): { file: string; previous: string } {
+	const map = requireMap(project);
+	if (!isNames(path) || typeof className !== "string" || typeof source !== "string") {
+		throw new TartError(TartErrorCode.InvalidParams, "source/write needs path, className and source");
+	}
+	const file = map.fileFor(path, className);
+	if (!file) throw new TartError(TartErrorCode.InvalidRequest, `Rojo has no file for ${path.join(".")}; it only exists in Studio`);
+	const previous = readFileSync(file, "utf8");
+	if (typeof base === "string" && !isSameText(previous, base) && !isSameText(previous, source)) {
+		const why = isRestore === true ? "was edited meanwhile, which that would undo" : "isn't what Studio has, so edits to Studio's copy would undo what differs. Sync it with Rojo first";
+		throw new TartError(TartErrorCode.InvalidRequest, `${file} ${why}`);
+	}
+	writeFileSync(file, source);
+	log(`wrote ${file}`);
+	return { file, previous };
 }

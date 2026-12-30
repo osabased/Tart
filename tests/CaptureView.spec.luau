@@ -121,7 +121,7 @@ local function studio(options: Options): World
 	local workspace: any = {
 		CurrentCamera = camera,
 		Terrain = if options.cells then { CountCells = function(): number return options.cells :: number end } else nil,
-		GetDescendants = function(): { any } return parts end,
+		QueryDescendants = function(): { any } return parts end,
 		GetFullName = function(): string return "Workspace" end,
 		-- A model too, whose box has all the terrain there could be in it.
 		IsA = function(_: any, class: string): boolean return class == "Model" end,
@@ -217,6 +217,8 @@ local function studio(options: Options): World
 			end,
 		},
 		CameraHold = CameraHold,
+		Names = require("../src/plugin/Exec/Names"),
+		Reply = require("../src/plugin/Exec/Reply"),
 		Deadline = Deadline,
 		Scope = Scope,
 		Path = { Resolve = function(): (any, string) return nil, "no such path" end },

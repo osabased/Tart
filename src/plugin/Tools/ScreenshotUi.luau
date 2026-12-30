@@ -7,6 +7,7 @@
 -- bitmap font; EditableImage pixels are real, asset images are real when this server uploaded them
 -- (~/.tart/images/assets.json) and a placeholder otherwise, and a ViewportFrame is a box naming what's inside it.
 
+local Arguments = require(script.Parent.Parent.Exec.Arguments)
 local Canvas = require(script.Parent.Parent.Lib.Canvas)
 local Styled = require(script.Parent.Parent.Capture.Styled)
 local Reply = require(script.Parent.Parent.Exec.Reply)
@@ -43,17 +44,8 @@ Tool.Definition = {
 				description = "Dotted path to a ScreenGui, GuiObject, or a container of ScreenGuis. "
 					.. "Defaults to StarterGui in the edit session and the local PlayerGui in a client.",
 			},
-			context = {
-				type = "string",
-				description = "Which DataModel. Defaults to plugin.",
-				enum = { "plugin", "server", "client" },
-			},
-			player = {
-				type = "integer",
-				description = "Which test client, 1-based. Only meaningful with context client.",
-				minimum = 1,
-				maximum = 8,
-			},
+			context = Arguments.context,
+			player = Arguments.player,
 			scale = {
 				type = "number",
 				description = "Output pixels per screen pixel, 0.1 to 1. Defaults to whatever fits the longer side into 1024.",
@@ -78,6 +70,28 @@ local function styled(instance: Instance, name: string): any
 		return value
 	end
 	return (instance :: any)[name]
+end
+
+local function guisIn(parent: Instance): { GuiObject }
+	local guis: { GuiObject } = {}
+	for _, child in parent:GetChildren() do
+		if child:IsA("GuiObject") then table.insert(guis, child) end
+	end
+	return guis
+end
+
+-- Siblings of one ZIndex keep their order.
+local function inZOrder(guis: { GuiObject }): { GuiObject }
+	local zOf: { [GuiObject]: number }, place: { [GuiObject]: number } = {}, {}
+	for index, gui in guis do
+		zOf[gui], place[gui] = styled(gui, "ZIndex"), index
+	end
+	local sorted = table.clone(guis)
+	table.sort(sorted, function(a, b)
+		if zOf[a] ~= zOf[b] then return zOf[a] < zOf[b] end
+		return place[a] < place[b]
+	end)
+	return sorted
 end
 
 local function rgb(color: Color3): { number }
@@ -234,22 +248,9 @@ local function walk(state: Walk, gui: GuiObject, clip: Rect?, order: { any })
 		childClip = intersect(clip, { x = node.x, y = node.y, w = node.w, h = node.h })
 	end
 
-	local children = {}
-	for index, child in gui:GetChildren() do
-		if child:IsA("GuiObject") then
-			table.insert(children, { child = child, z = styled(child, "ZIndex"), index = index })
-		end
-	end
-	if not state.global then
-		table.sort(children, function(a, b)
-			if a.z ~= b.z then
-				return a.z < b.z
-			end
-			return a.index < b.index
-		end)
-	end
-	for _, entry in children do
-		walk(state, entry.child, childClip, order)
+	local children = guisIn(gui)
+	for _, child in if state.global then children else inZOrder(children) do
+		walk(state, child, childClip, order)
 	end
 end
 
@@ -295,23 +296,11 @@ function Tool.Run(arguments: { root: string?, scale: number?, name: string? }): 
 		table.insert(layers, { guis = { root }, global = global })
 		reference = root
 	elseif root:IsA("ScreenGui") then
-		local guis = {}
-		for _, child in root:GetChildren() do
-			if child:IsA("GuiObject") then
-				table.insert(guis, child)
-			end
-		end
-		table.insert(layers, { guis = guis, global = root.ZIndexBehavior == Enum.ZIndexBehavior.Global })
+		table.insert(layers, { guis = guisIn(root), global = root.ZIndexBehavior == Enum.ZIndexBehavior.Global })
 		reference = root
 	else
 		for _, screen in screenGuisUnder(root) do
-			local guis = {}
-			for _, child in screen:GetChildren() do
-				if child:IsA("GuiObject") then
-					table.insert(guis, child)
-				end
-			end
-			table.insert(layers, { guis = guis, global = screen.ZIndexBehavior == Enum.ZIndexBehavior.Global })
+			table.insert(layers, { guis = guisIn(screen), global = screen.ZIndexBehavior == Enum.ZIndexBehavior.Global })
 			reference = reference or screen
 		end
 	end
@@ -334,18 +323,8 @@ function Tool.Run(arguments: { root: string?, scale: number?, name: string? }): 
 	for _, layer in layers do
 		state.global = layer.global
 		local order = {}
-		local children = {}
-		for index, gui in layer.guis do
-			table.insert(children, { child = gui, z = styled(gui, "ZIndex"), index = index })
-		end
-		table.sort(children, function(a, b)
-			if a.z ~= b.z then
-				return a.z < b.z
-			end
-			return a.index < b.index
-		end)
-		for _, entry in children do
-			walk(state, entry.child, nil, order)
+		for _, gui in inZOrder(layer.guis) do
+			walk(state, gui, nil, order)
 		end
 		if layer.global then
 			-- Global: every descendant sorts by ZIndex alone, ties keep tree order.

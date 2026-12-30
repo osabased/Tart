@@ -5,6 +5,10 @@ export function textOf(content: readonly { type: string; text?: unknown }[]): st
 	return content.flatMap((block) => (block.type === "text" ? String(block.text) : [])).join("\n");
 }
 
+export function textResult(text: string): CallToolResult {
+	return { content: [{ type: "text", text }] };
+}
+
 export function errorResult(text: string): CallToolResult {
 	return { content: [{ type: "text", text }], isError: true };
 }
@@ -12,6 +16,19 @@ export function errorResult(text: string): CallToolResult {
 export function dataResult(data: Record<string, unknown>): CallToolResult {
 	return { content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data };
 }
+
+/** What it throws is the reply too. */
+export async function orError(work: () => CallToolResult | Promise<CallToolResult>): Promise<CallToolResult> {
+	try {
+		return await work();
+	} catch (err) {
+		return errorResult((err as Error).message);
+	}
+}
+
+/** Ends a long read, for `ifRevision`. */
+export const withRevision = (text: string, revision: string): string => `${text}\n[revision ${revision}]`;
+export const withoutRevision = (text: string): string => text.replace(/\n\[revision [\w-]+\]$/, "");
 
 /**
  * What run_luau says about its Luau, without what every one that worked has; undefined when it says more. The sandbox

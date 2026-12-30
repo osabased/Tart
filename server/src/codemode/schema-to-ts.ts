@@ -1,11 +1,13 @@
 import type { Tool } from "@modelcontextprotocol/sdk/types.js";
+import { splitToolName } from "../bridge/windows.js";
 import { guideNames, readGuide } from "../guides.js";
+import { RETRY_PARAMS } from "../query.js";
 import { pluginTools } from "./plugin-tools.js";
 
 type JsonSchema = Record<string, unknown>;
 
-/** Accepted everywhere but left out of signatures: they matter to retries, not to writing a call. */
-const HIDDEN_PARAMS = new Set(["retryKey", "ifRevision"]);
+/** Left out of signatures. */
+const HIDDEN_PARAMS: ReadonlySet<string> = new Set(RETRY_PARAMS);
 const MAX_ENUM_INLINE = 10;
 const MAX_TOOL_SUMMARY = 240;
 const MAX_PARAM_SUMMARY = 110;
@@ -18,16 +20,11 @@ export interface Catalog {
 	baseTools: readonly Tool[];
 }
 
-export function baseNameOf(toolName: string): string {
-	const separator = toolName.indexOf("__");
-	return separator > 0 ? toolName.slice(separator + 2) : toolName;
-}
-
 /** Splits place-prefixed names (`PlaceA__run_luau`) into deduplicated base tools. */
 export function parseCatalog(tools: readonly Tool[]): Catalog {
 	const baseByName = new Map<string, Tool>();
 	for (const tool of tools) {
-		const name = baseNameOf(tool.name);
+		const name = splitToolName(tool.name).base;
 		if (!baseByName.has(name)) baseByName.set(name, name === tool.name ? tool : { ...tool, name });
 	}
 	return {

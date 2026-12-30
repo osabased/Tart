@@ -9,6 +9,7 @@ local UserInputService = game:GetService("UserInputService")
 
 local Aim: any = require(script.Parent.Parent.Aim)
 local Drawn = require(script.Parent.Parent.Parent.Exec.Drawn)
+local Names = require(script.Parent.Parent.Parent.Exec.Names)
 local Prompts = require(script.Parent.Prompts)
 local Serialize = require(script.Parent.Parent.Parent.Exec.Serialize)
 local Thing = require(script.Parent.Thing)
@@ -316,8 +317,7 @@ function Screen.Text(most: number?): string
 	end
 	if #gone > 0 then
 		table.sort(gone)
-		local more = if #gone > MOST_GONE then ` and {#gone - MOST_GONE} more` else ""
-		table.insert(lines, `gone: {table.concat(gone, " | ", 1, math.min(#gone, MOST_GONE))}{more}`)
+		table.insert(lines, `gone: {Names.Some(gone, MOST_GONE, " | ")}`)
 	end
 	if left > 0 then table.insert(lines, `{left} more left out: tart.Screen({limit * 3}) has room for them`) end
 	lastSeen, hasLooked = seen, true

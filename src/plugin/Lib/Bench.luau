@@ -12,6 +12,7 @@ local RunService = game:GetService("RunService")
 
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
 local Scope = require(script.Parent.Parent.Exec.Scope)
+local percentile = require(script.Parent.Percentile)
 
 local Bench = {}
 
@@ -44,14 +45,6 @@ export type Report = {
 
 local DEFAULT_TIMES = 1000
 local MAX_SAMPLES = 20000
-
-local function percentile(sorted: { number }, fraction: number): number
-	if #sorted == 0 then
-		return 0
-	end
-	local index = math.clamp(math.ceil(fraction * #sorted), 1, #sorted)
-	return sorted[index]
-end
 
 function Bench.Run(fn: (...any) -> ...any, options: Options?): Report
 	local settings = options or ({} :: Options)

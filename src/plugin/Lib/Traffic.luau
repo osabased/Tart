@@ -7,6 +7,7 @@
 local RunService = game:GetService("RunService")
 
 local Blame = require(script.Parent.Blame)
+local Names = require(script.Parent.Parent.Exec.Names)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 local Verdict = require(script.Parent.Verdict)
 
@@ -198,8 +199,7 @@ end
 local function noteOf(waiting: { string }): string?
 	if #waiting == 0 then return nil end
 	table.sort(waiting)
-	local more = if #waiting > MOST_NAMED then ` and {#waiting - MOST_NAMED} more` else ""
-	return `used up the events queued on {table.concat(waiting, ", ", 1, math.min(#waiting, MOST_NAMED))}{more}`
+	return `used up the events queued on {Names.Some(waiting, MOST_NAMED)}`
 end
 
 -- Listens until the returned function is called.

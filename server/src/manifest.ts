@@ -1,6 +1,6 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { readFileSync } from "node:fs";
 import { config, log } from "./config.js";
+import { replaceFile } from "./own-files.js";
 import { validateToolDefinitions, type ToolDefinition } from "./protocol.js";
 
 export interface ManifestEntry {
@@ -49,8 +49,7 @@ export class Manifest {
 
 	protected save(): void {
 		try {
-			mkdirSync(dirname(config.manifestPath), { recursive: true });
-			writeFileSync(config.manifestPath, JSON.stringify(Object.fromEntries(this.entries), null, 2));
+			replaceFile(config.manifestPath, JSON.stringify(Object.fromEntries(this.entries), null, 2));
 		} catch (err) {
 			log("failed to write the tool manifest:", (err as Error).message);
 		}

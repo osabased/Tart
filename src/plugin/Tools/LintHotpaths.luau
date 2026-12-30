@@ -5,6 +5,7 @@ local Path = require(script.Parent.Parent.Path)
 local Query = require(script.Parent.Parent.Lib.Query)
 local Reply = require(script.Parent.Parent.Exec.Reply)
 local Scope = require(script.Parent.Parent.Exec.Scope)
+local Source = require(script.Parent.Parent.Exec.Source)
 
 local DEFAULT_MAX_RESULTS = 60
 local HARD_MAX_RESULTS = 400
@@ -98,14 +99,8 @@ local function renderScript(findings: { Lint.Finding }): { string }
 end
 
 function Tool.Run(arguments: { root: string?, minSeverity: string?, maxResults: number? }): Result
-	local root: Instance = game
-	if type(arguments.root) == "string" and arguments.root ~= "" then
-		local found, why = Path.Resolve(arguments.root :: string)
-		if not found then
-			return Reply.Fail(why :: string)
-		end
-		root = found
-	end
+	local root, why = Path.ResolveRoot(arguments.root)
+	if not root then return Reply.Fail(why :: string) end
 	local least: string = arguments.minSeverity or "medium"
 	local floor: number = Lint.Rank[least] or 2
 	local limit = math.clamp(arguments.maxResults or DEFAULT_MAX_RESULTS, 1, HARD_MAX_RESULTS)
@@ -117,10 +112,8 @@ function Tool.Run(arguments: { root: string?, minSeverity: string?, maxResults: 
 	local broken: { string } = {}
 	for _, instance in scripts do
 		Scope.Breathe()
-		local readable, source = pcall(function()
-			return (instance :: any).Source
-		end)
-		if not readable or type(source) ~= "string" then
+		local source = Source.Read(instance)
+		if not source then
 			unreadable += 1
 			continue
 		end
@@ -167,7 +160,7 @@ function Tool.Run(arguments: { root: string?, minSeverity: string?, maxResults: 
 		return paths[a] < paths[b]
 	end)
 
-	local place = if root == game then "the place" else root:GetFullName()
+	local place = Path.Describe(root)
 	local order = if hitCount > 1 then ", heaviest first" else ""
 	local out = {
 		`{#rows} finding(s) at {least} or worse in {hitCount} of {scanned} script(s) under {place}{order}`,

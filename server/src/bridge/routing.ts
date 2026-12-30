@@ -39,9 +39,3 @@ export async function routeFor(plugin: Session, name: string, args: Record<strin
 	if (!test?.live || found === undefined) return { problem: about === undefined ? NO_PLAYTEST : "the playtest this call was about has ended" };
 	return typeof found === "string" ? { problem: found } : { target: found };
 }
-
-/** The edit session behind any session, which is where tool names and peers both live. */
-export function ownerOf(session: Session, lookup: (id: string) => Session | undefined): Session | undefined {
-	if (session.role === "plugin") return session;
-	return session.linkId ? lookup(session.linkId) : undefined;
-}

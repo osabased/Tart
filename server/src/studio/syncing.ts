@@ -1,6 +1,7 @@
 // tart.sync: a project served and an open window connected to it through the door in Rojo's plugin (src/rojo/Door.luau).
 
 import { dirname } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { SessionRegistry } from "../bridge/registry.js";
 import type { Session } from "../bridge/session.js";
 import { log } from "../config.js";
@@ -9,7 +10,7 @@ import { StateFile } from "../own-files.js";
 import { textOf } from "../results.js";
 import type { OpenedWindows } from "./opened.js";
 import { nameOf } from "./place-files.js";
-import { isAlive, pathKey, samePath, sleep } from "./processes.js";
+import { isAlive, pathKey, samePath } from "./processes.js";
 import { findRojoPlugin, doorHash, restoreDoor } from "./rojo-plugin.js";
 import { Servers, isWorktree, type Project, type Serving } from "./serving.js";
 

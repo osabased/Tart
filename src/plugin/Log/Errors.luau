@@ -4,6 +4,7 @@
 -- whoever is testing, so a game that throws none costs nothing and nobody has to ask.
 
 local Buffer = require(script.Parent.Buffer)
+local Serialize = require(script.Parent.Parent.Exec.Serialize)
 
 local MAX_TEXTS = 20
 local MAX_CHARS = 300
@@ -40,13 +41,7 @@ local function settle()
 	report.total += 1
 	isUnsent = true
 	local text: string = string.gsub(thrown.entry.text, "%s*\n%s*", " | ")
-	if #text > MAX_CHARS then
-		local cut: number = MAX_CHARS + 1
-		while bit32.band(string.byte(text, cut), 0xC0) == 0x80 do
-			cut -= 1
-		end
-		text = string.sub(text, 1, cut - 1)
-	end
+	text = Serialize.Clip(text, MAX_CHARS)
 	local known: Thrown? = byText[text]
 	if known then
 		known.count += 1

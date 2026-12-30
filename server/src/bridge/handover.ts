@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { Build } from "../build-stamp.js";
 import { log } from "../config.js";
-import { isAlive, sleep } from "../studio/processes.js";
+import { isAlive } from "../studio/processes.js";
 
 const TURN_CHECK_MS = 50;
 const TIMES = {

@@ -17,8 +17,7 @@
     "fake-plugin": "node scripts/fake-plugin.mjs",
     "token": "node scripts/print-token.mjs",
     "probe": "node scripts/probe.mjs",
-    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js",
-    "build:plugin": "rojo build ../plugin.project.json -o ../Tart.rbxmx"
+    "inspect": "npx @modelcontextprotocol/inspector node dist/index.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.1",

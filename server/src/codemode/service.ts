@@ -1,13 +1,14 @@
 import { resolve } from "node:path";
 import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
 import { config } from "../config.js";
-import { NO_PLACE, findWindows, windowsIn, type OpenWindow, type Windows } from "../bridge/windows.js";
+import { NO_PLACE, findWindows, joinToolName, splitToolName, windowsIn, type OpenWindow, type Windows } from "../bridge/windows.js";
 import type { ToolService } from "../mcp.js";
 import { hintOnce } from "../bridge/game-errors.js";
 import type { ProgressUpdate } from "../bridge/session.js";
 import { RequestLimits, untilAborted, type CallLimits } from "../limits.js";
 import { withoutServerParams } from "../query.js";
-import { errorResult } from "../results.js";
+import { errorResult, withoutRevision } from "../results.js";
+import { SERVER_TOOLS } from "../server-tools.js";
 import { Deadline } from "./deadline.js";
 import { QuickJsExecutor, type CodeExecutor, type InvokeResult, type Returned } from "./executor.js";
 import { withErrorHint } from "./error-hints.js";
@@ -19,7 +20,7 @@ import { printReturn, renderReturn } from "./render.js";
 import { OwnWindows } from "./own-windows.js";
 import { Tips, listsWindows, type Step } from "./tips.js";
 import { asReply } from "./wire.js";
-import { baseNameOf, buildDeclaration, findArgumentProblem, omittedFrom, parseCatalog, searchCatalog, signatureOf, type Catalog } from "./schema-to-ts.js";
+import { buildDeclaration, findArgumentProblem, omittedFrom, parseCatalog, searchCatalog, signatureOf, type Catalog } from "./schema-to-ts.js";
 import {
 	DEFAULT_MAX_RETURN_CHARS,
 	MAX_ALLOWED_RETURN_CHARS,
@@ -36,8 +37,6 @@ const USAGE = `Drives Roblox Studio from async JS. Do a whole job in ONE call (c
 const HYBRID_USAGE = "For two or more steps; direct tools suit one. ";
 
 const HYBRID_DIRECT_TOOLS = new Set(["run_luau", "query", "playtest"]);
-/** Served by the Tart server itself, so they are listed even while no Studio is connected. */
-export const SERVER_TOOLS = new Set(["tart_status", "define", "libs", "open", "close", "save", "sync"]);
 const answersAsData = (base: string, args: Record<string, unknown>) => base === "run_luau" || base === "query" || (base === "playtest" && args.action === "run");
 
 /** Replies shown when a script forgets to return, each cut to an equal share. */
@@ -87,6 +86,13 @@ function parseEdits(raw: unknown): LuauEdit[] | undefined {
 	return valid ? raw : undefined;
 }
 
+function readLuau(raw: unknown): LuauPayload | undefined {
+	if (raw === undefined || typeof raw === "string") return raw;
+	if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("`luau` must be a string or Record<string, string>.");
+	for (const [name, source] of Object.entries(raw)) if (typeof source !== "string") throw new Error(`luau.${name} must be a string.`);
+	return raw as Record<string, string>;
+}
+
 function tryParseJson(text: string): unknown {
 	const trimmed = text.trim();
 	if (trimmed.length === 0) return undefined;
@@ -101,9 +107,6 @@ function tryParseJson(text: string): unknown {
 
 /** What Exec/Serialize.luau says where it leaves something out. */
 const CUT = / more entries not shown|\.\.\. \(\+\d+ more\)|<table, too deep>/;
-
-/** What mcp.ts ends a long read with, for `ifRevision`, which no script is told of. */
-const REVISION = /\n\[revision [\w-]{16}\]$/;
 
 /** Enough of it for an agent to see whether it is the one it meant. */
 function gistOf(luau: LuauPayload): string {
@@ -178,7 +181,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 
 	const fetchLive = async (): Promise<Live> => {
 		const tools = await inner.list();
-		const catalog = parseCatalog(tools.filter((tool) => !disabled.has(baseNameOf(tool.name))));
+		const catalog = parseCatalog(tools.filter((tool) => !disabled.has(splitToolName(tool.name).base)));
 		// A plugin newer than this server has some that only `help` tells of.
 		placeTools = [...new Set([...placeTools, ...catalog.baseTools.map(({ name }) => name).filter((name) => !SERVER_TOOLS.has(name))])];
 		return { ...catalog, windows: windowsIn(tools) ?? NO_WINDOWS };
@@ -224,7 +227,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 
 			const [window, ...others] = matches;
 			if (window && others.length === 0) {
-				const toolNamed = (base: string) => current.byName.get(window.prefix ? `${window.prefix}__${base}` : base);
+				const toolNamed = (base: string) => current.byName.get(joinToolName(window.prefix, base));
 				return { window, toolNamed };
 			}
 			if (window) throw new Error(`Several places are open: ${handlesOf(matches)}. Use ${hint(window.handle)}.`);
@@ -265,7 +268,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 		return printed.text + marker + sections;
 	};
 
-	const nameIn = ({ window }: Target, base: string) => `${window.handle}__${base}`;
+	const nameIn = ({ window }: Target, base: string) => joinToolName(window.handle, base);
 
 	const runExecute = async (
 		code: string,
@@ -380,7 +383,7 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 				if (block.type === "image") images.push(block);
 				else if (block.type === "text") textParts.push(block.text);
 			}
-			const text = args.ifRevision === undefined ? textParts.join("\n").replace(REVISION, "") : textParts.join("\n");
+			const text = args.ifRevision === undefined ? withoutRevision(textParts.join("\n")) : textParts.join("\n");
 			if (result.isError) {
 				// The script gets no data of a call that failed, so what its text leaves out is kept.
 				const isCut = result.structuredContent && CUT.test(text);
@@ -468,75 +471,61 @@ export function codeModeService(inner: ToolService, options: CodeModeOptions = {
 		return { content: [{ type: "text", text: [hintOnce(shown), ...untold, ...notes, ...(tip ? [tip] : [])].join("\n\n").toWellFormed() }, ...images] };
 	};
 
+	const execute = async (args: Record<string, unknown>, limits: CallLimits, onProgress?: (update: ProgressUpdate) => void): Promise<CallToolResult> => {
+		let luau: LuauPayload | undefined;
+		try {
+			luau = readLuau(args.luau);
+			if (luau !== undefined) luau = luauFiles.load(luau);
+		} catch (err) {
+			return errorResult((err as Error).message);
+		}
+
+		let code = typeof args.code === "string" ? args.code : "";
+		if (args.edits !== undefined) {
+			const edits = parseEdits(args.edits);
+			if (!edits || luau !== undefined) {
+				const problem = edits ? "Pass `edits` or `luau`, not both." : "`edits` must be a non-empty array of {old, new} strings.";
+				return errorResult(problem);
+			}
+			const outcome = history.edit(edits);
+			if (!outcome.ok) return errorResult(outcome.error);
+			luau = outcome.sent.luau;
+			luauFiles.edited(outcome.from, luau);
+			if (code.trim().length === 0) code = outcome.sent.code;
+		}
+		if (code.trim().length === 0) {
+			if (typeof luau === "string" && luau.trim().length > 0) {
+				code = "return await tart.run_luau({ code: luau });";
+			} else if (luau && typeof luau === "object") {
+				const keys = Object.keys(luau);
+				const first = keys[0] ?? "script";
+				return errorResult(`When \`luau\` is an object map (keys: ${keys.join(", ") || "none"}), also pass \`code\` (e.g. \`return await tart.run_luau({ code: luau.${first} });\`). Only a plain string \`luau\` runs automatically without \`code\`.`);
+			} else {
+				return errorResult("`code` must be a non-empty string (or pass a non-empty string in `luau`).");
+			}
+		}
+
+		const lent = luau === undefined && !isShared ? history.last : undefined;
+		if (luau !== undefined) history.record({ luau, code });
+
+		const maxReturnChars =
+			typeof args.maxReturnChars === "number" && Number.isFinite(args.maxReturnChars)
+				? Math.max(256, Math.min(Math.floor(args.maxReturnChars), MAX_ALLOWED_RETURN_CHARS))
+				: DEFAULT_MAX_RETURN_CHARS;
+
+		isShared ||= running > 0;
+		running += 1;
+		try {
+			return await runExecute(code, luau, maxReturnChars, lent, limits, onProgress);
+		} finally {
+			running -= 1;
+		}
+	};
+
 	return {
 		list: () => listed,
 		call: async (name, args, onProgress, limits = new RequestLimits()): Promise<CallToolResult> => {
-			if (name === "execute") {
-				const rawLuau = args.luau;
-				let luau: LuauPayload | undefined;
-				if (rawLuau !== undefined) {
-					if (typeof rawLuau === "string") {
-						luau = rawLuau;
-					} else if (typeof rawLuau === "object" && rawLuau !== null && !Array.isArray(rawLuau)) {
-						const map: Record<string, string> = {};
-						for (const [k, v] of Object.entries(rawLuau as Record<string, unknown>)) {
-							if (typeof v !== "string") {
-								return errorResult(`luau.${k} must be a string.`);
-							}
-							map[k] = v;
-						}
-						luau = map;
-					} else {
-						return errorResult("`luau` must be a string or Record<string, string>.");
-					}
-					try {
-						luau = luauFiles.load(luau);
-					} catch (err) {
-						return errorResult((err as Error).message);
-					}
-				}
-
-				let code = typeof args.code === "string" ? args.code : "";
-				if (args.edits !== undefined) {
-					const edits = parseEdits(args.edits);
-					if (!edits || luau !== undefined) {
-						const problem = edits ? "Pass `edits` or `luau`, not both." : "`edits` must be a non-empty array of {old, new} strings.";
-						return errorResult(problem);
-					}
-					const outcome = history.edit(edits);
-					if (!outcome.ok) return errorResult(outcome.error);
-					luau = outcome.sent.luau;
-					luauFiles.edited(outcome.from, luau);
-					if (code.trim().length === 0) code = outcome.sent.code;
-				}
-				if (code.trim().length === 0) {
-					if (typeof luau === "string" && luau.trim().length > 0) {
-						code = "return await tart.run_luau({ code: luau });";
-					} else if (luau && typeof luau === "object") {
-						const keys = Object.keys(luau);
-						const first = keys[0] ?? "script";
-						return errorResult(`When \`luau\` is an object map (keys: ${keys.join(", ") || "none"}), also pass \`code\` (e.g. \`return await tart.run_luau({ code: luau.${first} });\`). Only a plain string \`luau\` runs automatically without \`code\`.`);
-					} else {
-						return errorResult("`code` must be a non-empty string (or pass a non-empty string in `luau`).");
-					}
-				}
-
-				const lent = luau === undefined && !isShared ? history.last : undefined;
-				if (luau !== undefined) history.record({ luau, code });
-
-				const maxReturnChars =
-					typeof args.maxReturnChars === "number" && Number.isFinite(args.maxReturnChars)
-						? Math.max(256, Math.min(Math.floor(args.maxReturnChars), MAX_ALLOWED_RETURN_CHARS))
-						: DEFAULT_MAX_RETURN_CHARS;
-
-				isShared ||= running > 0;
-				running += 1;
-				try {
-					return await runExecute(code, luau, maxReturnChars, lent, limits, onProgress);
-				} finally {
-					running -= 1;
-				}
-			}
+			if (name === "execute") return execute(args, limits, onProgress);
 			if (hybrid && HYBRID_DIRECT_TOOLS.has(name) && !disabled.has(name)) {
 				try {
 					const { place, ...own } = args;

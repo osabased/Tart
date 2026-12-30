@@ -71,7 +71,7 @@ function Part.Run(request: Request): (boolean, string, { [string]: any }?, numbe
 		send()
 		return false, tostring(succeeded), returned
 	end
-	if not succeeded then return false, "event failed", returned, overAt end
+	if not succeeded then return false, Runtime.EVENT_FAILED, returned, overAt end
 	return true, `{request.origin} ran {#compiled} event(s)`, returned, overAt
 end
 

@@ -140,13 +140,9 @@ end
 
 local function call(fn: (...any) -> ...any, args: { any }, count: number): (boolean, { any })
 	local packed = table.pack(pcall(fn, table.unpack(args, 1, count)))
-	local ok = packed[1]
-	local rest: { any } = table.create(packed.n - 1)
-	for index = 2, packed.n do
-		rest[index - 1] = packed[index]
-	end
-	(rest :: any).n = packed.n - 1
-	return ok, rest
+	local rest: any = table.move(packed, 2, packed.n, 1, table.create(packed.n - 1))
+	rest.n = packed.n - 1
+	return packed[1], rest
 end
 
 -- What to swap an argument for to see whether both versions refuse it the same way.

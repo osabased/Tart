@@ -10,6 +10,7 @@
 
 local Deadline = require(script.Parent.Parent.Exec.Deadline)
 local Registry = require(script.Parent.Registry)
+local Reply = require(script.Parent.Parent.Exec.Reply)
 local Scope = require(script.Parent.Parent.Exec.Scope)
 
 local Dispatch = {}
@@ -27,14 +28,6 @@ type Known = { name: string, state: "running" | "finished" | "unkept", result: a
 local REMEMBERED = 50
 -- Together with REMEMBERED, the most memory this takes is a few MB.
 local KEPT_BYTES = 64 * 1024
-
-local function textResult(text: string, isError: boolean?): { [string]: any }
-	local result: { [string]: any } = { content = { { type = "text", text = text } } }
-	if isError then
-		result.isError = true
-	end
-	return result
-end
 
 local known: { [string]: Known } = {}
 local order: { string } = {}
@@ -86,7 +79,7 @@ local function answer(send: Send, id: any, call: Known, name: string, result: an
 	call.state = if kept then "finished" else "unkept"
 	call.result, call.job = if kept then result else nil, if kept then job else nil
 	if not sent then
-		local why = textResult(`{name} ran, but its result couldn't be sent: {failure}`, true)
+		local why: any = Reply.Text(`{name} ran, but its result couldn't be sent: {failure}`, true)
 		-- The server would ship them again.
 		if type(result) == "table" then
 			why.libsSynced = result.libsSynced
@@ -99,12 +92,12 @@ end
 
 local function runTool(send: Send, id: any, call: Known, name: string, arguments: any)
 	if Deadline.Passed(call.deadline) then
-		answer(send, id, call, name, textResult(`{name} was cancelled, or out of time, before it started. Code did not run.`, true))
+		answer(send, id, call, name, Reply.Text(`{name} was cancelled, or out of time, before it started. Code did not run.`, true))
 		return
 	end
 	local tool = Registry.byName[name]
 	if not tool then
-		answer(send, id, call, name, textResult(`no tool named "{name}"`, true))
+		answer(send, id, call, name, Reply.Text(`no tool named "{name}"`, true))
 		return
 	end
 
@@ -121,14 +114,14 @@ local function runTool(send: Send, id: any, call: Known, name: string, arguments
 		-- A non-table result rides the server's documented shorthand; a table goes through untouched
 		-- and the server coerces it. Encoding can still fail -- a tool returning an Instance, say --
 		-- and Claude would otherwise just see the call time out.
-		local shaped: any = if type(returned) == "table" then returned else textResult(tostring(returned or "done"))
+		local shaped: any = if type(returned) == "table" then returned else Reply.Text(tostring(returned or "done"))
 		if caveat then table.insert(shaped.content, { type = "text", text = caveat }) end
 		return shaped, work
 	end)
 	Scope.Rest(scope, not ok)
 	Scope.Clean(scope)
 	if not ok then
-		answer(send, id, call, name, textResult(`{name} errored: {result}`, true))
+		answer(send, id, call, name, Reply.Text(`{name} errored: {result}`, true))
 		return
 	end
 	if about and scope.test ~= about then result.test = scope.test end
@@ -142,14 +135,14 @@ local function start(send: Send, id: any, params: any)
 		if before.state == "finished" then
 			answer(send, id, before, before.name, before.result, before.job)
 		elseif before.state == "unkept" then
-			send({ jsonrpc = "2.0", id = id, result = textResult(`{before.name} ran to its end, but its answer was too large to keep while the connection was down. Don't repeat it to find out whether it ran`, true) })
+			send({ jsonrpc = "2.0", id = id, result = Reply.Text(`{before.name} ran to its end, but its answer was too large to keep while the connection was down. Don't repeat it to find out whether it ran`, true) })
 		end
 		return
 	end
 	if params.again and not neverArrived(id, params.again == "here") then
 		local why = `the connection to Studio dropped before {params.name} answered, and Studio no longer knows that call, `
 			.. "so it may or may not have run. Check before repeating it"
-		send({ jsonrpc = "2.0", id = id, result = textResult(why, true) })
+		send({ jsonrpc = "2.0", id = id, result = Reply.Text(why, true) })
 		return
 	end
 	local call = remember(id, params.name, Deadline.In(params.remainingMs / 1000))

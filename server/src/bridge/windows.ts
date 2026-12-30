@@ -48,6 +48,14 @@ export function handleFor(placeName: string, sessionId: string, isTaken: (handle
 	}
 }
 
+/** A tool of one window: `<handle>__<tool>`, or `<prefix>__<tool>` in a listing of several windows. */
+export const joinToolName = (prefix: string, base: string): string => (prefix ? `${prefix}__${base}` : base);
+
+export function splitToolName(name: string): { prefix: string; base: string } {
+	const at = name.indexOf("__");
+	return at > 0 ? { prefix: name.slice(0, at), base: name.slice(at + 2) } : { prefix: "", base: name };
+}
+
 /** Every window `asked` could mean. A handle means one; a place's name or id means each window showing it. */
 export function findWindows<T extends OpenWindow>(windows: readonly T[], asked: string): T[] {
 	const exact = windows.filter((window) => window.handle === asked);
