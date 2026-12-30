@@ -107,13 +107,12 @@ export const PUBLISH_TOOL: Tool = {
 	name: "publish",
 	description:
 		"Publishes a Rojo project to a place on Roblox with `rojo upload`, live for its players. It sends what the project's files build, not what is open in Studio, and replaces the whole place with it. " +
-		"Do it only when the user asked for it. Needs an Open Cloud key that may publish the game, and asks the user for one in a window when none is saved. In `execute`: `tart.publish({placeId: 123, live: true})`.",
+		"Do it only when the user asked for it. Needs an Open Cloud key that may publish the game, and opens a page in the user's browser for one when none is saved. Needs Rojo 7.8.1. In `execute`: `tart.publish({placeId: 123, live: true})`.",
 	inputSchema: {
 		type: "object",
 		properties: {
 			project: { type: "string", description: "A .project.json or its folder. Left out, the project of the folder the agent was started in." },
 			placeId: { type: "number", description: "The place to replace. Left out, the project file's own placeId." },
-			universeId: { type: "number", description: "Its game's id, game.GameId, which Rojo before 7.8 needs. Left out, the project file's gameId." },
 			live: { type: "boolean", description: "Has to be true. Without it nothing is sent, and the answer says what would be replaced." },
 		},
 	},
@@ -123,7 +122,7 @@ export const PUBLISH_TOOL: Tool = {
 export const KEY_TOOL: Tool = {
 	name: "key",
 	description:
-		"Opens a window on the user's screen that asks for their Roblox Open Cloud key, and waits for them. Uploads and `publish` need it. One key, saved encrypted, serves every project. The key never comes back to you, so don't ask for it in the chat. " +
+		"Opens a page in the user's browser that asks for their Roblox Open Cloud key, and waits for them. Uploads and `publish` need it. One key, saved encrypted, serves every project. The key never comes back to you, so don't ask for it in the chat. " +
 		"Call this for a first upload, or to replace a key that Roblox refuses. In `execute`: `tart.key()`.",
 	inputSchema: { type: "object", properties: {} },
 	annotations: { title: "Ask the user for a Roblox key", openWorldHint: true },

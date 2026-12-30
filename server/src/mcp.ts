@@ -6,7 +6,7 @@ import type { CallToolResult, Tool, ToolAnnotations } from "@modelcontextprotoco
 import { log } from "./config.js";
 import { callWithLibs } from "./lib-ship.js";
 import { nextCallId, unsure, type AskedCall } from "./bridge/calls.js";
-import { ASKING, askForKey, storeApiKey } from "./key.js";
+import { askForKey, storeApiKey } from "./key.js";
 import type { CallLimits } from "./limits.js";
 import { luauFiles } from "./luau-files.js";
 import { LIB_NAME_RE, defaultLibStore, hashSource } from "./libs.js";
@@ -207,7 +207,7 @@ export function enhancedService(service: ToolService): ToolService {
 				});
 			}
 			if (name === PUBLISH_TOOL.name) return orError(async () => textResult(await whileTelling(onProgress, "publishing", (say) => publish(args, say, limits?.signal))));
-			if (name === KEY_TOOL.name) return orError(async () => textResult(await whileTelling(onProgress, ASKING, () => askForKey(limits?.signal))));
+			if (name === KEY_TOOL.name) return orError(async () => textResult(await whileTelling(onProgress, "opening a page for the key", (say) => askForKey(say, limits?.signal))));
 			if (name === SYNC_TOOL.name) {
 				return orError(() => {
 					const project = findServable(typeof args.project === "string" ? args.project : undefined);

@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 import { log } from "./config.js";
-import { apiKey, howToSave } from "./key.js";
+import { HOW_TO_SAVE, apiKey } from "./key.js";
 import { StateFile } from "./own-files.js";
 
 /**
@@ -153,7 +153,7 @@ export async function awaitAsset(key: string, started: Operation, { polls, maxPo
 /** Returns the new asset id, or throws with the reason. */
 export async function uploadImage(png: Buffer, request: UploadRequest): Promise<number> {
 	const key = await apiKey();
-	if (!key) throw new Error(`no Open Cloud key. ${howToSave()}`);
+	if (!key) throw new Error(`no Open Cloud key. ${HOW_TO_SAVE}`);
 
 	const groupId = request.groupId ?? (process.env.ROBLOX_GROUP_ID ? Number(process.env.ROBLOX_GROUP_ID) : undefined);
 	const owner = groupId ? { groupId: String(groupId) } : request.userId ? { userId: String(request.userId) } : undefined;

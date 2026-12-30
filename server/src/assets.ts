@@ -4,7 +4,7 @@ import { basename, dirname, extname, join, relative, resolve, sep } from "node:p
 import { config } from "./config.js";
 import { pictureSize } from "./image.js";
 import { isInside, replaceFile } from "./own-files.js";
-import { apiKey, howToSave } from "./key.js";
+import { HOW_TO_SAVE, apiKey } from "./key.js";
 import { awaitAsset, createAsset, FOR_A_SYNC, Refused, Unfinished, UnknownOutcome, type Operation, type Owner, type Upload } from "./upload.js";
 
 /**
@@ -348,7 +348,7 @@ export async function syncAssets(asked: string, { check = false, say = () => {},
 	const key = toUpload.length > 0 ? await apiKey() : undefined;
 	if (toUpload.length > 0) {
 		if (!owner) throw new Error(`Nothing was uploaded: there is no owner for the assets. Put "creator": { "userId": 123 } or { "groupId": 123 } in ${join(folder, CONFIG)}, with your own id.`);
-		if (!key) throw new Error(`Nothing was uploaded: there is no Open Cloud key. ${howToSave()}`);
+		if (!key) throw new Error(`Nothing was uploaded: there is no Open Cloud key. ${HOW_TO_SAVE}`);
 		const video = toUpload.find(({ key }) => typeOf(key) === "Video");
 		// https://create.roblox.com/docs/ui/video-frames
 		if (video && videoPrice === undefined) throw new Error(`Nothing was uploaded: ${video.key} is a video, and Roblox takes 2,000 Robux for each. If you want to pay that, put "videoPrice": 2000 in ${join(folder, CONFIG)}.`);

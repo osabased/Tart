@@ -13,7 +13,9 @@ Object.assign(process.env, { TART_HOME: home, TART_GIT: "off", ROBLOX_API_KEY: "
 
 const { serveHere, textOf } = await import("./harness.mjs");
 const { rojo } = await import("../dist/publish.js");
-const { KEY_PATH, person } = await import("../dist/key.js");
+const { KEY_PATH, apiKey, keychain, safe, security, storeApiKey } = await import("../dist/key.js");
+const { browser } = await import("../dist/key-page.js");
+const ownFetch = fetch;
 Object.assign(rojo, { command: process.execPath, args: [join(import.meta.dirname, "fake-rojo.mjs")] });
 
 const file = join(home, "default.project.json");
@@ -31,7 +33,7 @@ before(async () => {
 beforeEach(() => {
 	rmSync(asked, { force: true });
 	rmSync(KEY_PATH, { force: true });
-	Object.assign(process.env, { ROBLOX_API_KEY: "secret-key", ROJO_SAYS: "" });
+	Object.assign(process.env, { ROBLOX_API_KEY: "secret-key", ROJO_SAYS: "", ROJO_IS: "7.8.1" });
 	project();
 });
 after(async () => {
@@ -39,13 +41,13 @@ after(async () => {
 	rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 });
 
-test("uploads the project with the key, to the place asked for or the project's own, with no window open", async () => {
-	assert.match(await run({ placeId: 12, universeId: 34, live: true }), /published .*default\.project\.json to https:\/\/www\.roblox\.com\/games\/12$/);
-	project({ placeId: 56, gameId: 78 });
+test("uploads the project with the key, to the place asked for or the project's own, with no Studio open", async () => {
+	assert.match(await run({ placeId: 12, live: true }), /published .*default\.project\.json to https:\/\/www\.roblox\.com\/games\/12$/);
+	project({ placeId: 56 });
 	await run({ live: true });
 	await run({ placeId: 12, live: true });
-	const upload = (place, ...more) => ["upload", file, "--asset_id", place, "--api_key", "secret-key", ...more];
-	assert.deepEqual(calls(), [upload("12", "--universe_id", "34"), upload("56", "--universe_id", "78"), upload("12")]);
+	const upload = (place) => ["upload", file, "--asset-id", place, "--api-key", "secret-key"];
+	assert.deepEqual(calls(), [upload("12"), upload("56"), upload("12")]);
 });
 
 test("sends nothing without live, a place, or a project that is a whole place", async () => {
@@ -57,6 +59,11 @@ test("sends nothing without live, a place, or a project that is a whole place", 
 	project({ placeId: 56 });
 	assert.match(await run({ placeid: 12, live: true }), /has no "placeid"/);
 	assert.match(await run({ placeId: 12, live: true }, 'tart.place("Shop")'), /nothing to do with a window/);
+	for (const old of ["7.7.0", "7.8.0"]) {
+		process.env.ROJO_IS = old;
+		assert.match(await run({ placeId: 12, live: true }), /needs Rojo 7\.8\.1 or later/);
+	}
+	process.env.ROJO_IS = "7.10.0";
 	project({}, "Folder");
 	assert.match(await run({ placeId: 12, live: true }), /doesn't build a whole place/);
 	writeFileSync(join(home, "default.rogen.json"), "{}");
@@ -66,34 +73,45 @@ test("sends nothing without live, a place, or a project that is a whole place", 
 });
 
 test("says why Rojo failed, without the key", async () => {
-	process.env.ROJO_SAYS = "--universe_id must be provided to use the Open Cloud API";
+	process.env.ROJO_SAYS = "Invalid API Key";
 	const said = await run({ placeId: 12, live: true });
-	assert.match(said, /couldn't publish to place 12:[^]*<key>[^]*pass universeId/);
+	assert.match(said, /couldn't publish to place 12:[^]*<key>[^]*universe:publish/);
 	assert.doesNotMatch(said, /secret-key/);
 });
 
 test("asks the user for a key when there is none, keeps it for later, and sends nothing without one", async (t) => {
 	process.env.ROBLOX_API_KEY = "";
-	let given = "";
-	let says = { enabled: true, scopes: [{ name: "asset", operations: ["read", "write"] }, { name: "universe", operations: ["publish"] }] };
+	const scopes = [{ name: "asset", operations: ["read", "write"] }, { name: "universe", operations: ["publish"] }];
+	let says = { enabled: true, scopes };
 	let asks = 0;
-	Object.assign(person, { canBeAsked: true, giveKey: async () => (asks++, given) });
+	/** What the person does on the page. */
+	let act;
+	const shown = [];
+	const give = async (url, key) => shown.push(await (await ownFetch(url, { method: "POST", body: new URLSearchParams(key && { key }) })).text());
 	t.mock.method(globalThis, "fetch", async () => Response.json(says));
+	t.mock.method(browser, "open", (url) => void (asks++, act(url)));
 	const go = () => run({ placeId: 12, live: true });
 
-	assert.match(await go(), /closed the window without giving a key/);
-	given = "typed-key";
-	says = { ...says, enabled: false };
-	assert.match(await go(), /isn't valid or is turned off, so it wasn't saved/);
+	act = (url) => give(url);
+	assert.match(await go(), /closed the page without giving a key/);
 	assert.deepEqual([calls(), existsSync(KEY_PATH)], [[], false]);
 
-	says = { ...says, enabled: true };
+	act = async (url) => {
+		assert.equal((await ownFetch(new URL("/", url))).status, 404);
+		assert.match(await (await ownFetch(url)).text(), /type="password"/);
+		says = { enabled: false };
+		await give(url, "<b>-key");
+		says = { enabled: true, scopes };
+		await give(url, "typed-key");
+	};
 	const said = await go();
+	assert.match(shown.at(-2), /data-state="refused"[^]*role="alert">Roblox says that key isn't valid/);
+	assert.match(shown.at(-1), /data-state="saved"/);
 	assert.match(said, /^saved the Open Cloud key[^]*\npublished/);
 	assert.doesNotMatch(said, /typed-key/);
 	await go();
-	assert.equal(asks, 3);
-	assert.deepEqual(calls().map((args) => args[5]), ["typed-key", "typed-key"]);
+	assert.equal(asks, 2);
+	assert.deepEqual(calls().map((args) => args.at(-1)), ["typed-key", "typed-key"]);
 	if (process.platform === "win32") assert.doesNotMatch(readFileSync(KEY_PATH, "utf8"), /typed-key/);
 	// Another process has to open what this one locked.
 	const elsewhere = `process.stdout.write(await (await import(${JSON.stringify(new URL("../dist/key.js", import.meta.url).href)})).apiKey())`;
@@ -102,13 +120,29 @@ test("asks the user for a key when there is none, keeps it for later, and sends 
 	// One put there by hand works, and doesn't stay readable.
 	writeFileSync(KEY_PATH, "by-hand\n");
 	await go();
-	assert.equal(calls().at(-1)[5], "by-hand");
+	assert.equal(calls().at(-1).at(-1), "by-hand");
 	if (process.platform === "win32") {
 		assert.doesNotMatch(readFileSync(KEY_PATH, "utf8"), /by-hand/);
 		writeFileSync(KEY_PATH, "windows:AAAA");
-		assert.match(await go(), /another Windows account or computer encrypted/);
+		assert.match(await go(), /another account or computer encrypted/);
 	}
 
-	says = { ...says, scopes: [] };
+	says = { enabled: true, scopes: [] };
+	act = (url) => give(url, "bare-key");
 	assert.match(await ask("return tart.key()"), /lacks asset:read, asset:write, universe:publish/);
+});
+
+test("a Mac's Keychain has the key, and the file only its name there", async (t) => {
+	process.env.ROBLOX_API_KEY = "";
+	process.env.KEYCHAIN = join(home, "keychain");
+	t.after(((was) => () => (safe.current = was))(safe.current));
+	Object.assign(security, { command: process.execPath, args: [join(import.meta.dirname, "fake-security.mjs")] });
+	safe.current = keychain;
+	await storeApiKey('mac"key\\');
+	const file = readFileSync(KEY_PATH, "utf8");
+	assert.match(file, /^keychain:\w+$/);
+	await storeApiKey("other");
+	assert.equal(await apiKey(), "other");
+	writeFileSync(KEY_PATH, file);
+	assert.equal(await apiKey(), 'mac"key\\');
 });
