@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { config } from "../config.js";
 import { sanitizeName } from "../bridge/windows.js";
@@ -30,6 +30,15 @@ export const hashOf = (path: string) => createHash("sha256").update(readFileSync
 export function copiesOf(file: string): { opened: string; played: string } {
 	const own = join(config.stateDir, PLACES, `${basename(file).replace(/\.rbxlx?$/i, "")}-${ownHash(file)}`);
 	return { opened: `${own}.opened`, played: `${own}.played` };
+}
+
+/** Keeps what `file` holds as what its window has, and gives its hash. */
+export function keepOpened(file: string): string {
+	const { opened, played } = copiesOf(file);
+	mkdirSync(dirname(opened), { recursive: true });
+	rmSync(played, { force: true });
+	copyFileSync(file, opened);
+	return hashOf(opened);
 }
 
 export function build(project: string, tools = process.env.PATH): Promise<PlaceFile> {

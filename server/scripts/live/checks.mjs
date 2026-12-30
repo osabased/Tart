@@ -19,7 +19,7 @@ import { variableChecks } from "./crash-questions.mjs";
 import { deviceChecks } from "./device-questions.mjs";
 import { lagChecks, otherLagChecks } from "./lag-questions.mjs";
 import { leakChecks } from "./leak-questions.mjs";
-import { oneAtATime, openAndClose, playsItsFiles, syncs } from "./open.mjs";
+import { oneAtATime, openAndClose, playsItsFiles, savesAndRecords, syncs } from "./open.mjs";
 import { play } from "./play.mjs";
 import { readyChecks } from "./ready.mjs";
 import { recovery } from "./recovery.mjs";
@@ -706,7 +706,7 @@ export const phases = [
 	{ name: "by-hand", opens: "whatever you start: it asks you to press Play", onRequest: true, checks: byHand },
 	{ name: "conditions", alone: true, opens: "a multiplayer test: three extra Studio windows", onRequest: true, checks: [conditionsTwo] },
 	{ name: "recovery", alone: true, opens: "Play Solo once, and it ends the fixture's Studio in the middle and opens it again", onRequest: true, checks: [recovery] },
-	{ name: "open", opens: "a Rojo project four times and a .rbxl twice through tart.open, in a window beside the fixture's", checks: [playsItsFiles, openAndClose, syncs] },
+	{ name: "open", opens: "a Rojo project four times and a .rbxl three times through tart.open, in a window beside the fixture's", checks: [playsItsFiles, openAndClose, savesAndRecords, syncs] },
 	{ name: "turns", alone: true, opens: "a multiplayer test twice, and a window beside the fixture's through tart.open meanwhile", onRequest: true, checks: [oneAtATime] },
 	{ name: "killed", opens: "Play Solo eight times through the original's server", onRequest: true, byOriginal: true, checks: [killedServer] },
 ];

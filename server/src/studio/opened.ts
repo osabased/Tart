@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { copyFileSync, existsSync, rmSync } from "node:fs";
+import { basename } from "node:path";
 import type { SessionRegistry } from "../bridge/registry.js";
 import type { Connection, Session } from "../bridge/session.js";
 import { log } from "../config.js";
@@ -10,7 +10,7 @@ import { StateFile } from "../own-files.js";
 import { findTartPlugins, pluginsFolder } from "../plugin-update.js";
 import { borrowed } from "../studio-settings.js";
 import { NotConnectedError, arrive, machine } from "./arrival.js";
-import { build, clearBuild, copiesOf, hashOf, putInPlace, type PlaceFile } from "./place-files.js";
+import { build, clearBuild, copiesOf, hashOf, keepOpened, putInPlace, type PlaceFile } from "./place-files.js";
 import { changesIn } from "./place-changes.js";
 import { endAll, isSame, isStudio, isTestOf, isTitleOf, isWindowOf, lockedBy, processOf, processesConnectedTo, removeLock, sleep, type Started, type StudioProcess } from "./processes.js";
 import { oneStart } from "./starts.js";
@@ -191,9 +191,7 @@ export class OpenedWindows {
 
 	/** Before a playtest in a window: has it play its files as they are now, or gives what it won't have of them. Nothing for a window that isn't Tart's. */
 	async refresh(session: Session): Promise<FilesNow | undefined> {
-		if (process.platform !== "win32" || this.windows.read().length === 0) return undefined;
-		const id = await this.processOf(session);
-		const mine = this.windows.read().find((window) => window.id === id);
+		const mine = await this.windowOf(session);
 		if (!mine) return undefined;
 		const { file, project, tools } = mine;
 		const from = project ?? file;
@@ -206,6 +204,23 @@ export class OpenedWindows {
 		} finally {
 			if (project) rmSync(now, { force: true });
 		}
+	}
+
+	/** Has `save` write a window's file, unless that would lose what somebody else wrote there, and goes on from what it holds then. */
+	async whileSaving<T>(session: Session, save: () => Promise<T>): Promise<T> {
+		const file = (await this.windowOf(session))?.file;
+		if (file === undefined) return save();
+		return this.inTurn(file, async () => {
+			const mine = this.windows.read().find((window) => window.file === file);
+			if (!mine) return save();
+			if (mine.project) throw new Error(`this window is a build of ${mine.project}, which every open makes anew. Change the project's files instead, or export_rbxm what was made here`);
+			const { played } = copiesOf(file);
+			const now = hashOf(file);
+			if (now !== mine.hash && !(existsSync(played) && hashOf(played) === now)) throw new Error(`${file} was changed since it was opened here, and saving would lose that. Ask the user which one to keep`);
+			const saved = await save();
+			this.remember({ ...mine, hash: keepOpened(file) });
+			return saved;
+		});
 	}
 
 	/** Has the plugin put into the window what `now` holds and it lacks, as far as that goes without opening it again. */
@@ -283,11 +298,7 @@ export class OpenedWindows {
 
 	private async start({ file, project, tools }: PlaceFile, say: (what: string) => void): Promise<OpenedPlace> {
 		if (!existsSync(file)) throw new Error(`${file} is gone. Open it again`);
-		const hash = hashOf(file);
-		const { opened: copy, played } = copiesOf(file);
-		mkdirSync(dirname(copy), { recursive: true });
-		rmSync(played, { force: true });
-		copyFileSync(file, copy);
+		const hash = keepOpened(file);
 		const handle = await this.connected(file, undefined, say, (opened) => this.remember({ ...opened, file, project, tools, hash }));
 		return { handle, note: CLOSE_IT };
 	}
@@ -347,12 +358,16 @@ export class OpenedWindows {
 		return this.inProcess(id, this.registry.all());
 	}
 
+	/** The window Tart opened that this is, if it did. */
+	private async windowOf(session: Session): Promise<OpenedWindow | undefined> {
+		if (process.platform !== "win32" || this.windows.read().length === 0) return undefined;
+		const id = await this.processOf(session);
+		return this.windows.read().find((window) => window.id === id);
+	}
+
 	/** The project that Tart built and opened this window from, if it did. */
 	async projectOf(session: Session): Promise<string | undefined> {
-		const windows = this.windows.read().filter(({ project }) => project);
-		if (windows.length === 0) return undefined;
-		const id = await this.processOf(session);
-		return windows.find((window) => window.id === id)?.project;
+		return (await this.windowOf(session))?.project;
 	}
 
 	/** Why the plugin in that process was turned away, if it was. */
@@ -368,15 +383,14 @@ export class OpenedWindows {
 
 	/** Ends a window that Tart opened, and says so. */
 	async close(session: Session, discard: boolean): Promise<string> {
-		const id = await this.processOf(session);
-		const mine = this.windows.read().find((window) => window.id === id);
+		const mine = await this.windowOf(session);
 		const end = async () => {
 			// Somebody else closed it, or opened it anew, while this waited for its turn.
 			if (mine && !this.isKnown(mine) && !this.on.isAlive(mine.id)) return undefined;
 			return this.end(session, mine, (await this.on.list()).filter(isStudio), discard);
 		};
 		const kept = await this.registry.whileServing(mine ? this.inTurn(mine.file, end) : end());
-		return `closed ${basename(mine!.file)}; nothing that was changed in it was saved${kept ? `, but for what somebody had saved in it before: ${kept}` : ""}`;
+		return `closed ${basename(mine!.file)} without saving${kept ? `. What somebody had saved in it before is in ${kept}` : ""}`;
 	}
 
 	/**

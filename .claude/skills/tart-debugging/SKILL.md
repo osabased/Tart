@@ -37,6 +37,8 @@ tart.Film(1.5, 12)    -- 12 pictures over the next 1.5 seconds; returns at once,
 
 All pictures of the call, up to 24, come back on one sheet, each with its label and the real time since the start. They also come when the code fails, so shoot before an assertion. The same works in `playtest`'s client code and in every client event of `run_timeline`; a server has no view. Studio takes one picture every three drawn frames: 20 a second with its window in front, about 5 behind another window. The sheet says when a film got fewer than you asked for or a shot came late. On a busy computer an odd shot shows the frame after its own, which nothing tells.
 
+For the user to watch, or for sound: `playtest` with `record = true` gives an `.mp4` of up to 30 s, in `data.video.path`. You can't see a video, so use `Film` to check something yourself.
+
 ## Remote traffic
 
 ```lua

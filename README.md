@@ -113,6 +113,7 @@ In a script, every tool is `await tart.<name>(args)`.
 | `get_logs` | Reads Studio's output. |
 | `define`, `libs` | Keep a Luau module for this place, so later calls can use it as `tart.lib.<Name>`. |
 | `export_rbxm` | Saves part of the place to `~/.tart/files/<name>.rbxm`. |
+| `save` | Saves the place to the local `.rbxl` file it was opened from, as Ctrl+S does. Places on Roblox are left to you. |
 
 | Studio windows (Windows only) | |
 |---|---|
@@ -121,7 +122,7 @@ In a script, every tool is `await tart.<name>(args)`.
 
 | Test | |
 |---|---|
-| `playtest` | Starts, stops or checks a playtest, or does a whole run in one call. It can change scripts for that one test, add network lag, or play on a phone, tablet or console. |
+| `playtest` | Starts, stops or checks a playtest, or does a whole run in one call. It can change scripts for that one test, add network lag, or play on a phone, tablet or console. `record: true` films it. |
 | `run_timeline` | Runs steps on Studio, the server and the clients on one clock, with real input and assertions. |
 
 | Play, in a client's Luau | |
@@ -154,6 +155,7 @@ Good to know:
 - **Rojo and Rogen:** `await tart.sync()` serves the project in your agent's folder and connects Studio to it. When that would delete something only Studio has, or the place never had this project, Tart lists the changes and waits for your yes. Press **Add** beside Rojo in the Tart panel once, then restart Studio.
 - **Ready to play:** a playtest answers once the game has loaded. If yours needs more, such as a round that has begun, write `.tart/ready.server.luau` or `.tart/ready.client.luau`, which returns true when that side can be played. `tart.help("ready")` has an example.
 - **Errors:** a one-player `playtest` started with `variables: true` also shows the local variables where an error happened. This works on Windows, with Studio set to never break on errors.
+- **Video:** `playtest({ action: "run", record: true, ... })` keeps an `.mp4` of the player's view, with sound, in `~/.tart/videos/`. Studio records up to 30 seconds, of one player. For a place on Roblox, publish with `rojo upload`.
 - **Building:** `tart.Scene.Lint(root)` in Luau finds floating and buried parts, surfaces that flicker, and collision mistakes.
 - **Icons:** `node server/scripts/icons.mjs spec.json` draws SVG icons as large PNGs, ready for `upload_image`. Run `npm --prefix openpencil-headless install` once before the first one.
 

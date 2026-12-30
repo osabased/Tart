@@ -6,6 +6,7 @@ import { RUN_STEPS } from "./luau-files.js";
 import { RequestLimits, cleanupLimits, type CallLimits } from "./limits.js";
 import { compact, withoutServerParams } from "./query.js";
 import { errorResult, snippetWords, textOf } from "./results.js";
+import { videoLine, type Video } from "./studio/recording.js";
 
 export interface ToolCaller {
 	call(
@@ -49,6 +50,7 @@ export function extendPlaytestTool(tool: Tool): Tool {
 			...schema,
 			properties: {
 				...props,
+				record: { type: "boolean", description: "Films the player's view with sound, up to 30 s from when the game can be played. The reply that stops the playtest gives the .mp4: data.video {path, seconds}. One player only. To look at moments yourself, tart.Film costs less." },
 				action: { ...action, enum: [...((action.enum as string[] | undefined) ?? []), "run"] },
 				...RUN_EXTRA_PROPERTIES,
 			} as Tool["inputSchema"]["properties"],
@@ -172,14 +174,18 @@ export async function runPlaytestOnce(
 	}
 
 	if (stopResult.isError) hadError = true;
+	const { video } = (stopResult.structuredContent ?? {}) as { video?: Video };
+	if (video) data.video = video;
+	const { notice } = stopResult;
 	const ending =
 		stopResult.isError || sections.length === 0
 			? [textOf(stopResult.content)]
-			: stopResult.content.flatMap((block) => (block.type === "text" && isErrorLine(block.text) ? [block.text] : []));
+			: [...(video ? [videoLine(video)] : []), ...(typeof notice === "string" ? [notice] : []), ...stopResult.content.flatMap((block) => (block.type === "text" && isErrorLine(block.text) ? [block.text] : []))];
 	if (hint && !hintIn(stopResult.content)) ending.push(hint);
 	return {
 		content: [{ type: "text", text: [...sections, ...launchNotes({ noVariables, ready, files }), ...ending].join("\n\n") }, ...pictures],
 		...(format === "json" && !hadError ? { structuredContent: ending.length > 0 ? { ...data, notes: ending } : data } : {}),
 		...(hadError ? { isError: true } : {}),
+		...(notice !== undefined && { notice }),
 	};
 }

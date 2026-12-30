@@ -344,3 +344,54 @@ export const openAndClose = {
 		return { ok: wrong.length === 0, value: [...wrong, took.join(", ")].join("; ") };
 	},
 };
+
+/** By the MCP server that comes with Studio, which has to be turned on there. */
+export const savesAndRecords = {
+	name: "saves-and-records",
+	seconds: 40,
+	proves: "tart.save writes the window's own file and nothing is out of date after it, not during a playtest, and a recorded playtest gives a playable video that outlasts the next one",
+	async run({ tell }) {
+		const name = `${NAME}Saved`;
+		const { folder, record, write, agent: start } = ownProject(OPENS, name);
+		const file = `${name}.rbxl`;
+		const wrong = [];
+		const took = [];
+		write("one");
+		execFileSync("rojo", ["build", "-o", file], { cwd: folder, stdio: "ignore" });
+		const agent = await start();
+		const say = async (what, code) => {
+			const at = performance.now();
+			const text = textOf(await agent.execute({ code }));
+			took.push(`${what} ${ms(performance.now() - at)}`);
+			tell(`${what}: ${text.replaceAll("\n", " | ").slice(0, 500)}`);
+			return text;
+		};
+		const want = (text, expected, what) => expected.test(text) || wrong.push(`${what}: ${text.slice(0, 400)}`);
+		const videoIn = (text) => {
+			const { path, seconds } = JSON.parse(/\{[^{}]*"path"[^{}]*\}/.exec(text)?.[0] ?? "{}");
+			return { path, seconds, type: path && readFileSync(path).toString("latin1", 4, 8) };
+		};
+		try {
+			await say("open", `await tart.open("${file}"); return "open"`);
+			const before = readFileSync(join(folder, file));
+			await say("a change", `return (await tart.run_luau({ code: "Instance.new('Folder', workspace).Name = 'Kept'" })).data`);
+			const saved = await say("save", "return tart.save()");
+			if (/Enable Studio as MCP server/.test(saved)) return { skip: "Studio's own MCP server is turned off here" };
+			want(saved, /saved .*\.rbxl/, "saving");
+			if (readFileSync(join(folder, file)).equals(before)) wrong.push("the file is as it was");
+			want(await say("open it again", `return tart.open("${file}")`), /open already/, "opening what was saved");
+
+			const recorded = videoIn(await say("a recorded run", `return (await tart.playtest({ action: "run", record: true, client: "task.wait(3) return workspace:FindFirstChild('Kept') ~= nil" })).data`));
+			if (!(recorded.seconds >= 3 && recorded.seconds < 8 && recorded.type === "ftyp")) wrong.push(`the video: ${JSON.stringify(recorded)}`);
+			await say("start a test", 'return tart.playtest({ action: "start", record: true })');
+			want(await say("save in a test", "return tart.save()"), /not saved: .*playtest/i, "saving in a test");
+			const second = videoIn(await say("stop it", 'return (await tart.playtest({ action: "stop" })).data'));
+			if (second.type !== "ftyp" || !existsSync(recorded.path)) wrong.push(`the second video: ${JSON.stringify(second)}, and the first is ${existsSync(recorded.path) ? "there" : "gone"}`);
+			want(await say("close", "return tart.close()"), /^closed .* without saving/, "closing");
+			if (record().length > 0) wrong.push("the record still names a window");
+		} finally {
+			await agent.stop();
+		}
+		return { ok: wrong.length === 0, value: [...wrong, took.join(", ")].join("; ") };
+	},
+};

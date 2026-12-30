@@ -37,7 +37,7 @@ const HYBRID_USAGE = "For two or more steps; direct tools suit one. ";
 
 const HYBRID_DIRECT_TOOLS = new Set(["run_luau", "query", "playtest"]);
 /** Served by the Tart server itself, so they are listed even while no Studio is connected. */
-export const SERVER_TOOLS = new Set(["tart_status", "define", "libs", "open", "close", "sync"]);
+export const SERVER_TOOLS = new Set(["tart_status", "define", "libs", "open", "close", "save", "sync"]);
 const answersAsData = (base: string, args: Record<string, unknown>) => base === "run_luau" || base === "query" || (base === "playtest" && args.action === "run");
 
 /** Replies shown when a script forgets to return, each cut to an equal share. */

@@ -86,7 +86,7 @@ const CORE: { name: string; note: string; omit?: string[] }[] = [
 	},
 	{ name: "query", note: "reads without Luau. data:{total,rows|counts}" },
 	{ name: "search_scripts", omit: ["pattern", "root", "contextLines", "maxResults", "drift"], note: "read whole if few or named, else hits and sizes" },
-	{ name: "playtest", omit: ["variables", "lag", "device", "format", "ready", "timeoutSeconds"], note: "run: start, server, then client, then check (server) Luau, logs, stop. scripts: for that test only. data:{server:{value,logs},client,check}" },
+	{ name: "playtest", omit: ["variables", "lag", "device", "format", "ready", "timeoutSeconds"], note: "run: start, server, then client, then check (server) Luau, logs, stop. scripts: for that test only. data:{server:{value,logs},client,check,video}" },
 	{ name: "capture_view", omit: ["devices"], note: "client default: player view" },
 ];
 
@@ -107,9 +107,10 @@ export function buildDeclaration(isHidden: (tool: string) => boolean): string {
 	return [
 		"Await every tart.* call: it gives {text,data?,images?} and throws on failure. Return a reply itself to see its text and images.",
 		...lines,
-		...(isHidden("define") ? [] : ["define({name,source}) // keep a Luau module as tart.lib.<name>; libs() lists them"]),
+		...(isHidden("define") ? [] : ["define({name,source}) // keep Luau as tart.lib.<name>; libs() lists them"]),
 		"place(name).<tool>() // in another window; places() lists them",
 		...(isHidden("open") ? [] : ["open(file) // a .rbxl or Rojo project in a new window: tart.* then goes there; close() when done"]),
+		...(isHidden("save") ? [] : ["save() // its .rbxl"]),
 		...(isHidden("sync") ? [] : ["sync() // serve this Rojo or Rogen project into the open window"]),
 		"out(id,{offset?,limit?,grep?}) // rest of a clipped reply",
 		"status()",
