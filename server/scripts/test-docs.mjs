@@ -102,7 +102,8 @@ test("every tart name and tool option in the docs exists", () => {
 	const seen = { names: 0, calls: 0, payloads: 0 };
 	for (const { name: doc, text } of docs) {
 		const report = (problem) => problems.push(`${doc}: ${problem}`);
-		for (const [whole, name, member] of text.matchAll(/(?<![\w/.-])tart\.([A-Za-z]\w*)(?:\.([A-Za-z]\w*))?/g)) {
+		// The files of the `assets` command begin like a name on tart.
+		for (const [whole, name, member] of text.matchAll(/(?<![\w/.-])tart\.(?!assets\.(?:lock\.)?json\b)([A-Za-z]\w*)(?:\.([A-Za-z]\w*))?/g)) {
 			seen.names++;
 			if (!luau.has(name) && !tools.has(name) && !TART_BUILTINS.includes(name)) report(`${whole} doesn't exist`);
 			const source = luau.get(name);

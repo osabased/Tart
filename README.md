@@ -157,6 +157,34 @@ Good to know:
 - **Building:** `tart.Scene.Lint(root)` in Luau finds floating and buried parts, surfaces that flicker, and collision mistakes.
 - **Icons:** `node server/scripts/icons.mjs spec.json` draws SVG icons as large PNGs, ready for `upload_image`. Run `npm --prefix openpencil-headless install` once before the first one.
 
+## Assets from files
+
+`assets` uploads a game's images, sounds, videos, animations and models, and writes a Luau module with their ids. It works from files, so it needs no Studio. Run it yourself, or have your agent run it:
+
+```bash
+node "<path to Tart>/server/dist/index.js" assets            # in the game's folder, or name the folder after it
+node "<path to Tart>/server/dist/index.js" assets --check    # uploads nothing, and fails when something is out of date
+```
+
+Say who owns the assets in `tart.assets.json`, in the game's folder. `input` and `output` are optional, and these are their defaults:
+
+```json
+{
+  "creator": { "userId": 123 },
+  "input": "assets",
+  "output": "src/Assets/Shared/assets.luau"
+}
+```
+
+A group's assets take `{ "groupId": 123 }`. The Open Cloud key is the one under [Settings](#settings). The module follows the folders, so `assets/ui/coin.png` is `assets.ui.coin` in Luau. Commit it with `tart.assets.lock.json`, which keeps an unchanged file from being uploaded again.
+
+- **Files:** png, jpg, bmp, tga, mp3, ogg, wav, flac, mp4, mov, fbx, gltf, glb, rbxm and rbxmx, up to 20 MB, or 3.75 GB for a video. Pictures have to be under 8000x8000. Roblox checks the rest, such as how long a sound is and [how many you may upload](https://create.roblox.com/docs/cloud/guides/usage-assets#supported-asset-types-and-limits).
+- **Animations:** a `.rbxm` or `.rbxmx` in a folder named `animations`, at any depth, is uploaded as an Animation. Anywhere else it is a Model.
+- **3D models:** an fbx, gltf or glb becomes a Model with MeshParts in it. Open Cloud has no way to choose import settings such as scale, so use Studio's Importer when they matter.
+- **Videos:** Roblox takes [2,000 Robux for each](https://create.roblox.com/docs/ui/video-frames). Tart uploads one only when `tart.assets.json` has `"videoPrice": 2000`, the most you'll pay for each.
+- **Line endings:** if Git changes them in `.gltf` or `.rbxmx` files, the files count as changed on another computer. `*.gltf -text` and `*.rbxmx -text` in `.gitattributes` prevent it.
+- **An upload that was cut off:** when nobody can tell whether Roblox got the file, Tart doesn't send it again. It says where to look and what to do next.
+
 ## Measured
 
 `claude-sonnet-5-6` at medium effort did 20 jobs in a small game with Tart and with three other Studio servers: [Gizmo](https://github.com/V4IN-GLORY/Gizmo), which Tart grew out of, Roblox's own, and [Chrrxs'](https://github.com/chrrxs/robloxstudio-mcp).
@@ -213,8 +241,8 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_PORT` | `8792` | The port. Set the same one in the panel. |
 | `TART_HOME` | `~/.tart` | Where the token, pictures and saved modules are kept. The contact sheets in `views` go after 30 days. |
 | `TART_DISABLED_TOOLS` | none | Tools to hide, separated by commas. |
-| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for `upload_image`, where Studio can't upload by itself. It needs to read and write assets. |
-| `ROBLOX_GROUP_ID` | none | Uploads images to this group instead of your account. |
+| `ROBLOX_API_KEY` | `~/.tart/roblox-api-key` | The Open Cloud key for [`assets`](#assets-from-files), and for `upload_image` where Studio can't upload by itself. It needs to read and write assets. |
+| `ROBLOX_GROUP_ID` | none | `upload_image` uploads to this group instead of your account. |
 
 <details>
 <summary>Less common settings</summary>

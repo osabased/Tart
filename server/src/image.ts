@@ -252,6 +252,31 @@ export function pngSize(png: Buffer): { width: number; height: number } | undefi
 	return { width: png.readUInt32BE(16), height: png.readUInt32BE(20) };
 }
 
+/** The size of the frame, which comes after segments that can be of any length. */
+function jpegSize(jpeg: Buffer): { width: number; height: number } | undefined {
+	if (jpeg.length < 4 || jpeg.readUInt16BE(0) !== 0xffd8) return undefined;
+	for (let at = 2; at + 9 <= jpeg.length && jpeg[at] === 0xff; ) {
+		const marker = jpeg[at + 1]!;
+		if (marker === 0xff) {
+			at++;
+			continue;
+		}
+		// C4, C8 and CC are tables, in the middle of the frames' own numbers.
+		if (marker >= 0xc0 && marker <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(marker)) return { height: jpeg.readUInt16BE(at + 5), width: jpeg.readUInt16BE(at + 7) };
+		at += 2 + jpeg.readUInt16BE(at + 2);
+	}
+	return undefined;
+}
+
+/** Nothing when the bytes aren't what the extension says. */
+export function pictureSize(bytes: Buffer, extension: string): { width: number; height: number } | undefined {
+	if (extension === ".png") return pngSize(bytes);
+	if (extension === ".jpg" || extension === ".jpeg") return jpegSize(bytes);
+	// Its height is negative when the rows go down.
+	if (extension === ".bmp") return bytes.length < 26 || bytes.toString("latin1", 0, 2) !== "BM" ? undefined : { width: bytes.readInt32LE(18), height: Math.abs(bytes.readInt32LE(22)) };
+	return extension !== ".tga" || bytes.length < 18 ? undefined : { width: bytes.readUInt16LE(12), height: bytes.readUInt16LE(14) };
+}
+
 const PNG_COLOR_CHANNELS: Record<number, number> = { 0: 1, 2: 3, 4: 2, 6: 4 };
 
 /** Undoes the filter of the row at `at` in place, whose bytes come after the one that names the filter. */
