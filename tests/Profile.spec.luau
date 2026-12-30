@@ -6,7 +6,8 @@ local Spec = {}
 
 local function load(given: any?, studio: any?): any
 	local signal = { Connect = function(): any return { Disconnect = function() end } end, Wait = function() end }
-	local service: any = setmetatable(studio or {}, { __index = function(_: any, key: string): any return if key == "Heartbeat" then signal else {} end })
+	local held = studio or {}
+	local service: any = setmetatable(held, { __index = function(_: any, key: string): any return if key == "Heartbeat" then signal else {} end })
 	local modules: any = {}
 	for _, name in { "Bridge", "CaptureLog", "Failure", "GameVm", "Sampler", "Samples", "Snippet" } do
 		modules[name] = {}
@@ -17,21 +18,25 @@ local function load(given: any?, studio: any?): any
 	return loadPlugin("Lib/Profile", { modules = modules, globals = { game = {
 		GetService = function(): any return service end,
 		QueryDescendants = function(): any return {} end,
+		GetObjects = function(): any return held.GetObjects() end,
 	} } })
 end
 
 Spec["LibMP is put where the place finds it and count_lines doesn't, or it says why not"] = function()
-	local studio: any = { FindFirstChild = function() end, LoadAsset = function() error("Studio Access to APIs is off", 0) end }
+	local studio: any = { FindFirstChild = function() end, GetObjects = function() error("it is off sale", 0) end }
 	local module, problem = load(nil, studio).Install()
-	assert(not module and string.find(problem, "Studio Access to APIs is off", 1, true), problem)
-	local asset: any = {}
+	assert(not module and string.find(problem, "it is off sale", 1, true), problem)
+	local asset: any = { IsA = function(): boolean return true end }
 	local isGone, tag = false, nil
-	function studio.LoadAsset(): any
-		return { FindFirstChildWhichIsA = function(): any return asset end, Destroy = function() isGone = true end }
-	end
+	local folder = { IsA = function(): boolean return false end, FindFirstChildWhichIsA = function(): any return asset end, Destroy = function() isGone = true end }
+	function studio.GetObjects(): any return { folder } end
 	function studio.AddTag(_: any, _instance: any, given: string) tag = given end
 	assert(load(nil, studio).Install() == asset and asset.Name == "LibMP" and asset.Parent == studio)
 	assert(isGone and tag == "excludeLOC")
+	function studio.GetObjects(): any return { asset } end
+	assert(load(nil, studio).Install() == asset)
+	function studio.GetObjects(): any return {} end
+	assert(not load(nil, studio).Install())
 end
 
 local function outcome(fields: any): any

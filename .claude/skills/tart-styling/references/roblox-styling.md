@@ -12,7 +12,7 @@ Sources: [ui/styling](https://create.roblox.com/docs/ui/styling), [editor](https
 | `StyleDerive` | under a sheet; pulls tokens/rules/themes in from another sheet |
 | `StyleQuery` | a named condition that `@Name` selectors wait for |
 
-Style Editor layout (what Studio generates, match it so the human can open yours):
+Style Editor layout (from Roblox's guide, match it so the human can open yours):
 
 ```
 ReplicatedStorage/Design/
@@ -52,7 +52,7 @@ queryStyle.Selector = "@WideContainer Frame > TextButton"
 
 `StyleQuery` conditions: `AspectRatioRange`, `MaxSize`, `MinSize`, `PreferredInput`, `PreferredTextSize`, `ReducedMotionEnabled`, `ViewportDisplaySize`. Sizes are the parent's, not the screen's.
 
-Built in, with no `::StyleQuery` needed: `@ViewportDisplaySizeSmall` / `Medium` / `Large`, `@PreferredInputTouch` / `Gamepad` / `KeyboardAndMouse`, `@ReducedMotionEnabledTrue` / `False`.
+Built in, with no `::StyleQuery` needed: `@ViewportDisplaySizeSmall` / `Medium` / `Large`, `@PreferredInputTouch` / `Gamepad` / `KeyboardAndMouse`, `@PreferredTextSizeMedium` / `Large` / `Larger` / `Largest`, `@ReducedMotionEnabledTrue` / `False`.
 
 ## Tokens, transitions
 
@@ -66,7 +66,7 @@ A token is looked up from the sheet its rule is in, then along what that sheet d
 
 ## What can be styled (compatibility page)
 
-**GuiObject**: Active, AnchorPoint, AutomaticSize, BackgroundColor3, BackgroundTransparency, BorderColor3, BorderMode, BorderSizePixel, ClipsDescendants, Interactable, LayoutOrder, Position, Rotation, Selectable, SelectionOrder, Size, SizeConstraint, Transparency, Visible, ZIndex
+**GuiObject**: Active, AnchorPoint, AutomaticSize, BackgroundColor, BackgroundColor3, BackgroundTransparency, BorderColor3, BorderMode, BorderSizePixel, ClipsDescendants, Interactable, LayoutOrder, Position, Rotation, Selectable, SelectionOrder, Size, SizeConstraint, Transparency, Visible, ZIndex
 **GuiButton**: AutoButtonColor
 **TextLabel / TextButton**: Font, FontFace, LineHeight, MaxVisibleGraphemes, OpenTypeFeatures, RichText, Text, TextColor3, TextDirection, TextScaled, TextSize, TextStrokeColor3, TextStrokeTransparency, TextTransparency, TextTruncate, TextWrapped, TextXAlignment, TextYAlignment
 **ImageLabel**: Image, ImageColor3, ImageContent, ImageRectOffset, ImageRectSize, ImageTransparency, ResampleMode, ScaleType, SliceCenter, SliceScale, TileSize
@@ -80,11 +80,11 @@ stylable, so set those directly; see [path2d.md](../../tart-ui/references/path2d
 
 Modifiers (also as `::` phantoms): **UICorner** CornerRadius + per-corner radii · **UIGradient** Color, Enabled, Offset, Rotation, Transparency · **UIPadding** PaddingBottom/Left/Right/Top · **UIShadow** BlurRadius, Color, Offset, Spread, Transparency, ZIndex · **UIStroke** ApplyStrokeMode, Color, Enabled, LineJoinMode, Thickness, Transparency
 
-Layouts: **UIListLayout** HorizontalFlex, HorizontalPadding, ItemLineAlignment, Padding, VerticalFlex, VerticalPadding, Wraps · **UIGridStyleLayout** FillDirection, HorizontalAlignment, SortOrder, VerticalAlignment · **UIGridLayout** CellPadding, CellSize, FillDirectionMaxCells, StartCorner · **UIPageLayout** Animated, Circular, Easing*, GamepadInputEnabled, Padding, ScrollWheelInputEnabled, TouchInputEnabled, TweenTime
+Layouts (also as `::` phantoms): **UIListLayout** HorizontalFlex, HorizontalPadding, ItemLineAlignment, Padding, VerticalFlex, VerticalPadding, Wraps · **UIGridStyleLayout** FillDirection, HorizontalAlignment, SortOrder, VerticalAlignment · **UIGridLayout** CellPadding, CellSize, FillDirectionMaxCells, StartCorner · **UIPageLayout** Animated, Circular, Easing*, GamepadInputEnabled, Padding, ScrollWheelInputEnabled, TouchInputEnabled, TweenTime
 
 Constraints: **UIAspectRatioConstraint** AspectRatio, AspectType, DominantAxis · **UISizeConstraint** MaxSize, MinSize · **UITextSizeConstraint** Max/MinTextSize · **UIScale** Scale · **UIFlexItem** FlexMode, GrowRatio, ItemLineAlignment, ShrinkRatio
 
-A rule for a property not listed does nothing, with no error. `tart.Style.Apply` and `Check` only name properties the class doesn't have, so one it has but can't style passes them. Roblox adds to this list over time.
+The engine is ahead of this list: `UIStroke`'s `BorderStrokePosition` and `ZIndex` can be styled too. A rule for a property that can't be does nothing, with no error, and `tart.Style.Apply` and `Check` only name those the class doesn't have. So read an unlisted one back with `GetStyled`.
 
 ## Editor notes
 

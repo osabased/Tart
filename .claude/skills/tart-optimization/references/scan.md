@@ -88,7 +88,7 @@ against every player), `event × rate`, `grows with uptime`, or `once`.
    objects with different key sets, or fields added after construction (build each with one table
    literal holding every field); constants read as `self.MAX_SPEED` instead of `Class.MAX_SPEED`;
    string keys built in hot paths (`t["slot" .. i]`); `table.create` on a dictionary (it only
-   sizes the array part); Vector3 keys for close grid cells (pack to one number, `x + z * 4096`);
+   sizes the array part); 
    binary data in number arrays (16 bytes a value) where a `buffer` would do; a hot loop reading
    one field across thousands of tables, where parallel arrays or a `buffer` keep it contiguous.
 4. **Allocation and churn** (shows up as `Lua/GC`) — tables, closures and strings built per
@@ -118,19 +118,22 @@ against every player), `event × rate`, `grows with uptime`, or `once`.
    bad client), attributes or ValueObjects that change constantly. Less obvious: client-to-server
    fires share one budget of about 500 a second per client across every remote of that type, so
    splitting a busy remote into ten doesn't help (reliable excess is delayed, unreliable excess
-   dropped); `UnreliableRemoteEvent` payloads over about 1,000 bytes are dropped with no error;
+   dropped); `UnreliableRemoteEvent` payloads over about 1,000 bytes are dropped, and only Studio's output says so;
    many tiny reliable fires a frame, each with a fixed overhead (one packed fire beats 200);
-   firing before the handler is connected (queued, then thrown away); rigs cloned at runtime with
+   firing before the handler is connected (reliable events wait in a limited queue
+   and are dropped once it is full, unreliable ones at once); rigs cloned at runtime with
    leftover `AnimSaves`; the whole inventory sent on every purchase instead of the change;
    `JSONEncode` or `tostring` before firing instead of typed values or a `buffer`. The limits move
    between engine versions, so treat the numbers as "check before you cite".
 7. **Grows with uptime** — connections made per use and never disconnected, tables keyed by player
    or character with no `PlayerRemoving`/`Destroying` cleanup (the map flags these), `while true`
    loops with no lifetime, one more per use, caches that never evict, `LoadAnimation` per play
-   (tracks pile up toward the 256 cap per Animator, then new ones don't play). A 4-second capture can miss
+   (an Animator plays 64 tracks at once, and
+   a new one past that doesn't play). A 4-second capture can miss
    these, so read for them. Less obvious: Player and character instances aren't destroyed
    on leave by default, so connections on them live on (`Workspace.PlayerCharacterDestroyBehavior`,
-   or `task.defer(player.Destroy, player)` in `PlayerRemoving`); closures in long-lived tables or
+   or `task.defer(player.Destroy, player)` in `PlayerRemoving`
+   and the same for the character in `CharacterRemoving`); closures in long-lived tables or
    signals keeping destroyed instances reachable; weak caches that keep their capacity
    (`__mode = "ks"` lets them shrink); memo tables keyed by unbounded strings or positions
    (`GetTextSize`, paths); `--!native` on every module (native code has a memory limit, past it the
@@ -138,12 +141,12 @@ against every player), `event × rate`, `grows with uptime`, or `once`.
    `task.delay` re-armed per event and never cancelled; queues that grow faster than they drain.
 8. **Engine work the script causes** — `SetPrimaryPartCFrame` or `Model:MoveTo` per frame instead
    of `PivotTo`, or one `workspace:BulkMoveTo` for many parts; `GetBoundingBox`/`GetExtentsSize`
-   per frame (both walk descendants); `Touched` on many parts; unanchored decorative parts;
+   per frame (both go through every part again once one has moved); `Touched` on many parts; unanchored decorative parts;
    `SetNetworkOwner` or velocity writes every frame; Humanoids on NPCs that don't need one;
    `getfenv`/`setfenv` anywhere in a script (turns off Luau's fast global and builtin lookups for
-   the whole script); math-heavy hot modules without `--!native` (the map's `native:yes` can also
+   the whole script); math-heavy hot server modules without `--!native` (on clients it only works on Android) (the map's `native:yes` can also
    mean only `--!optimize 2`). Less
-   obvious: `Motor6D.C0`/`C1` rewritten per frame for aim or lean instead of `Motor6D.Transform`
+   obvious: `Motor6D.C0`/`C1` rewritten per frame for aim or lean instead of the joint's `Transform`
    (rebuilds the avatar's FastClusters); parts parented inside the character model, or runtime
    size/scale changes on characters (a long `updateInvalidatedFastClusters` in the profiler);
    skinned MeshParts moving in a model with no Humanoid; `PhysicsSteppingMethod = Fixed` (four
@@ -161,7 +164,7 @@ against every player), `event × rate`, `grows with uptime`, or `once`.
    Less obvious: the GC's atomic step, which can pause for tens of milliseconds and grows with big
    heavily-modified tables, large weak tables and many live coroutines; respawning Humanoid or
    layered-clothing models instead of pooling them; a server-side map swap replicating a huge
-   tree at once; `task.wait()` inside parallel code, which quietly resumes in serial; deferred
+   tree at once; deferred
    event chains bunching into one resumption point; deep recursion (flood fill, tree walks)
    instead of an explicit stack; Lua patterns with stacked `.-`/`.*` run on long strings; many
    cached entries (NPC paths, say) expiring on the same tick and recomputing together.
@@ -174,10 +177,9 @@ profiler points at them: values decaying toward zero forever (`vel *= 0.98`) rea
 or many Actors writing one `SharedTable`.
 
 Some numbers above aren't official, so don't quote them as fact. The ~500/s remote budget is
-Roblox's own approximate figure. The 1,000-byte unreliable limit was 900 at launch. DataStore
-budgets are moving from per-server to per-experience. The per-fire byte overhead and the Vector3
-key hashing come from DevForum tests. Advice like "parallel doesn't pay under ~0.1 ms per Actor"
-or "CanvasGroups cost memory" comes from third-party guides. Treat all of these as things to
+Roblox's own approximate figure. The 1,000-byte unreliable limit was 900 at launch. DataStore requests have a budget per experience and one
+per server. The per-fire byte overhead comes from DevForum tests. Advice like "parallel doesn't pay under ~0.1 ms per Actor"
+comes from third-party guides. Treat all of these as things to
 profile.
 
 Where those usually live, most likely first. After the base-frame scripts, look hardest at:
@@ -252,8 +254,10 @@ workspace:GetPartBoundsInBox(root.CFrame * CFrame.new(0, 0, -4), Vector3.new(6, 
 -- problem: aim offset by rewriting C0 every frame, which rebuilds the avatar's clusters
 RunService.PreRender:Connect(function() neck.C0 = neckC0 * CFrame.Angles(pitch, 0, 0) end)
 
--- fine: Transform is meant for per-frame animation
-RunService.PreSimulation:Connect(function() neck.Transform = CFrame.Angles(pitch, 0, 0) end)
+-- fine: layered onto the animated pose. New avatars have AnimationConstraints for joints, whose C0 is read-only; older rigs Motor6Ds
+RunService.PreSimulation:Connect(function()
+	if not animator.EvaluationThrottled then neck.Transform = CFrame.Angles(pitch, 0, 0) * neck.Transform end
+end)
 ```
 
 A pattern in code that runs once (startup, a button press, a round start) is not a problem unless
@@ -270,7 +274,7 @@ SHORTLIST (biggest multiplier first, then tier; max 40)
 <shape 1-9 or other> | <path>:<from>-<to> | <function, or "Heartbeat handler"> | <pattern> | runs: <frame × pairs / frame × entities / frame / grows with uptime / event × rate / once> | called from: <path:line, or "own file"> | tier: <structural / moderate / micro> | <one line why>
 
 QUICK WINS (one-line changes, no behaviour change, max 20)
-<path>:<line> | <what to change>   (hoist RaycastParams.new, add --!native, guard an unchanged write)
+<path>:<line> | <what to change>   (hoist RaycastParams.new, add --!native to a server script)
 
 CALLERS
 <path> <- <who requires it / calls it>   (one line per shortlisted script)

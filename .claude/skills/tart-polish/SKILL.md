@@ -71,7 +71,7 @@ Before the first panel, read [critic-panel.md](references/critic-panel.md) for t
 
 - **Users cut effects more than they add them.** A chromatic rim scored well as a still, and in motion the user only kept the text glitch. Show motion early.
 - **Show choices as pictures.** A font sheet (same text in 5–6 fonts) settled the font in one turn.
-- **A public decal id isn't an image id.** `InsertService:LoadAsset` the decal and read `Decal.Texture`. Upload your own copy before launch.
+- **A public decal id isn't an image id.** In Studio, read `game:GetObjects("rbxassetid://<id>")[1].Texture`; `LoadAsset` may refuse assets of others. Upload your own copy before launch.
 
 ## Keep this current
 

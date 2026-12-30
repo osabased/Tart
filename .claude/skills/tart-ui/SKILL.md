@@ -38,7 +38,7 @@ The human sees the same stories in the UI Labs plugin (asset 14293316215). Use o
 
 ## Writing a component
 
-Structure is `Instance.new` through `Make`. A component takes props and returns its root unparented. Sizes are pixels on the 1920×1080 stage. The controller's `UIScale` fits it in 1/20 steps: off that grid, 1px lines land on half-pixels.
+Structure is `Instance.new` through `Make`. A component takes props and returns its root unparented. Sizes are pixels on the 1920×1080 stage. The controller's `UIScale` fits it in 1/20 steps, so offsets and sizes in multiples of 20 land on whole pixels.
 
 ```lua
 local function HexStat(props: Props): ImageLabel
@@ -109,7 +109,7 @@ Story rules:
 - `require(script.Parent)` for the component, and `Design.Link(props.target)` first. Without the link, UI Labs shows grey default labels, which `mount_story` hides by linking `Design` itself.
 - Use `props.target` only: no `StarterGui`, `Players` or `tart.*`.
 - Page stories go on `Stage.new(props.target, Vector2.new(1920, 990))`.
-- Never yield. UI Labs abandons yielding stories (`CreateHumanoidModelFromDescription` yields, `Stage.Dummy()` doesn't).
+- Never yield. UI Labs abandons yielding stories (`CreateHumanoidModelFromDescriptionAsync` yields, `Stage.Dummy()` doesn't).
 - Every prop worth flipping is a control: `UILabs.Number(def, min, max, step)`, `String`, `Boolean`, `Choose(list, i)`, `EnumList`, `Datatype.Color3`. `mount_story` overrides take raw values; Color3 takes `"r,g,b"`, and a `ControlGroup` a table of its own controls.
 - `mount_story` mounts with fixed values, so it can't catch a control that never updates. Only UI Labs shows that bug.
 
@@ -123,7 +123,7 @@ For UI that exists only in Studio, `export_rbxm` it and pass `--model <file>` in
 
 ## Design module
 
-`ReplicatedStorage.Design.Build()` creates the Style Editor layout under itself: `StyleSheet`, `TokenSheet`, and `Themes/<Group>/<Name>`. Rojo can't author StyleRule properties, so it's built on first require. `Design.SetTheme("Ice")` restyles everything.
+`ReplicatedStorage.Design.Build()` creates the Style Editor layout under itself: `StyleSheet`, `TokenSheet`, and `Themes/<Group>/<Name>`. It's built in code, on first require. `Design.SetTheme("Ice")` restyles everything.
 
 Rules use tags (`TextLabel.Cyan`), pseudo-instances (`::UIStroke`, `::UICorner`) and tokens (`"$Cyan"`). Give `::UIStroke` only to the boxes the spec outlines, not a base class. Grammar: [roblox-styling.md](../tart-styling/references/roblox-styling.md).
 

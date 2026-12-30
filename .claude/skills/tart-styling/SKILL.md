@@ -71,7 +71,7 @@ For the real pixels, use `capture_view` in a playtest: it shows what the player 
 - Never Arimo Legacy (`LegacyArimo`, `Enum.Font.Legacy`/`LegacyArial`). Plain Arimo is fine.
 - Avoid the clichés: Zekton, PressStart2P, Michroma, Orbitron-style wide futurism, and default SourceSans/Gotham/BuilderSans for anything themed.
 - A wrong family name falls back silently. The bundled ones are the files in `content/fonts/families` of Studio's own folder, each listing its weights: `rbxasset://fonts/families/<file>`. Creator Store fonts load by id (`Font.fromId`).
-- Montserrat, BuilderMono and BuilderExtended have no Enum: `Font.new(path, weight)` only.
+- BuilderMono and BuilderExtended have no Enum: `Font.new(path, weight)` only. `Enum.Font.Gotham` is Montserrat.
 - Good pairings: Jura SemiBold + BuilderMono, TitilliumWeb + Inconsolata, BuilderExtended for wide headers.
 - Condensed to wide swaps grow text ~30%. Run a `TextFits` sweep after.
 
@@ -84,7 +84,7 @@ Check it with numbers: print `AbsolutePosition.Y + AbsoluteSize.Y / 2` for every
 - Underlines in the same bar sit on one line.
 - Equal centres aren't equal baselines across fonts (BuilderMono caps sit high, Jura's low). After the numeric pass, nudge 2–3px and confirm in Studio.
 - Re-check after any font swap. Glyph width moves ink, not frames.
-- A fixed stage under `UIScale` lands on fractional pixels when anchor-centred. Use 1/20 scale steps and `UDim2.fromOffset(floor(...))`.
+- A fixed stage under `UIScale` lands on fractional pixels when anchor-centred. Use 1/20 scale steps, offsets in multiples of 20 and `UDim2.fromOffset(floor(...))`.
 
 ## Edit view vs playtest
 

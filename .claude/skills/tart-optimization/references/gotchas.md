@@ -19,8 +19,8 @@ Open this reference when a result looks wrong.
   label has a typo, the capture evicted it (load longer than frameLimit), or the scope was in a
   context you didn't capture (`where`). In Play Solo server and client share a process, so
   LibMP's scopes hold both sides whatever `where` is. Sampled functions and call counts are only `where`'s.
-- **Labels exist but record nothing** → an unbalanced `debug.profilebegin`/`profileend` pair, which
-  zeroes every label in that script ([entry 15](antipatterns.md)). Grep for a begin and its
+- **Labels exist but record nothing** → the code between them never ran. **A label far too long** → a
+  `debug.profilebegin` without its `profileend` ([entry 15](antipatterns.md)). Grep for a begin and its
   matching end sitting at different indent levels.
 - **`$Script` dominates** → un-labelled Luau. The list of sampled functions names it. Some LibMP
   builds also have a `Script_<ScriptName>` row per script. Read its `n` as well as its time: far more

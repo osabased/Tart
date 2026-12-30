@@ -64,7 +64,7 @@ If the user hasn't said whether they want meshes, ask in the same message and re
 
 ### Previews and uploading
 
-Until they are uploaded, meshes are previews. They are not saved with the place and may not show in a playtest. Keep the build code, since it can make them again.
+Until they are uploaded, meshes are previews. They are not saved with the place, and a playtest's client gets the part without its mesh. Keep the build code, since it can make them again.
 
 Uploads are permanent and go through moderation, so show close-ups and get one explicit yes for the whole set first. Say how many there are and whose account they go on. Then upload each different mesh once from `run_luau`:
 
@@ -72,7 +72,7 @@ Uploads are permanent and go through moderation, so show close-ups and get one e
 local result, id = AssetService:CreateAssetAsync(part.MeshContent.Object, Enum.AssetType.Mesh, { Name = name, CreatorId = creatorId, CreatorType = creatorType })
 ```
 
-`creatorType` is `Enum.AssetCreatorType.User` or `.Group`. When `result` is `Enum.CreateAssetResult.Success`, make a MeshPart from `Content.fromAssetId(id)` and `ApplyMesh` it onto every MeshPart with the same `TartMesh` attribute, keeping each one's `Size`. Then set `RenderFidelity` to `Precise` on them, because Automatic mangles small meshes even up close, and take the close-ups again. If an upload is refused, report it. Don't retry the same mesh.
+`creatorType` is `Enum.AssetCreatorType.User` or `.Group`. Wrap the call in `pcall`: it throws where Studio doesn't allow it. The user can then turn on its beta feature for creating assets, or the setting **Allow Local Plugins To Create Assets**. When `result` is `Enum.CreateAssetResult.Success`, make a MeshPart from `Content.fromAssetId(id)` and `ApplyMesh` it onto every MeshPart with the same `TartMesh` attribute, keeping each one's `Size`. Then set `RenderFidelity` to `Precise` on them, because Automatic mangles small meshes even up close, and take the close-ups again. If an upload is refused, report it. Don't retry the same mesh.
 
 ## Review
 

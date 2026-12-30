@@ -28,7 +28,7 @@ For every API the code needs that isn't already used in the repo, or was added o
 
 | API | signature | use it like | gotcha |
 |---|---|---|---|
-| `Instance:QueryDescendants(selector)` | `(string) -> {Instance}` | `model:QueryDescendants("BasePart")` | query a model or folder, never the world root |
+| `Instance:QueryDescendants(selector)` | `(string) -> {Instance}` | `model:QueryDescendants("BasePart")` | query the smallest root you can; a class name also matches its subclasses |
 
 - check each one in the Roblox docs (create.roblox.com/docs), or a Roblox skill if you have one. Never from memory alone
 - name the deprecated thing it replaces, so the subagent doesn't reach for it

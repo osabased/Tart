@@ -217,7 +217,7 @@ the load](profiling-howto.md#sizing-the-load)). Work it top down, by tier:
    fired per frame or carrying fat tables, instance churn. This is where 5-50x wins live.
 2. **Moderate** — hoisting, caching a lookup, batching instance writes, reusing a table.
 3. **Micro** — anything under 2% of the worst frame or under 0.1 ms/s on its own: a local alias,
-   `--!native`, a hoisted lookup, call-overhead shaving. These still count — twenty of them make
+   `--!native` on a server script, a hoisted lookup, call-overhead shaving. These still count — twenty of them make
    a structural win — so don't drop them for being small. Group a script's micro items into one
    candidate, measured and applied together, in the developer's style. Drop one only when it
    would hurt readability (Step 9) or the group's combined win is within noise.

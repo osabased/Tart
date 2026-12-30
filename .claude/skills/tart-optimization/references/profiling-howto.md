@@ -89,7 +89,7 @@ something it expected is missing. Fix the cause, not the symptom:
 - **a missing asset** → any instance of the right class with plausible properties.
 - **a remote or an effect** → leave it. It is part of the cost you are measuring.
 - **something you must not repeat 600 times** → **stub it** with a local no-op: a DataStore write, a
-  `Player:LoadCharacter()`, a `:Destroy()` of the thing the next iteration reads, a teleport, a
+  `Player:LoadCharacterAsync()`, a `:Destroy()` of the thing the next iteration reads, a teleport, a
   purchase. Stubbing is correct here — and it biases the number *down*, so say so.
 - **an early `return` that skips the expensive half** → drive the branch deliberately and **count
   it** (Step 3).
@@ -124,14 +124,14 @@ is fragile. In a `run_timeline` server event, plant the extracted block as a Mod
 | `Collector:AddItem` | stubbed to a no-op | **under**-reads: the real call schedules a destruction |
 | the branch | driven by setting `ShiverStacks = 1` | matches the real trigger |
 | the cache | warm from the first call | **under**-reads: cold calls do real work |
-| `FireAllClients` | left in | over-reads if clients are absent to receive it |
+| `FireAllClients` | left in | **under**-reads with fewer clients than the real game: it sends once to each |
 
 ### Sizing the load
 
 **The call rate decides whether the result means anything.** A body the game fires 10x/s has to be
 hammered at 10x/s. `calls: 600, seconds: 2` is 300/s, and at 300/s you are measuring a load the game
-never produces: caches stay warm, the collector does not run inside the window, and a 40 us body reads
-as 12 ms/frame in the report while really costing 0.4 ms/s. Size `calls` so `calls / seconds` is the
+never produces: caches stay warm, the collector works 30 times as hard, and a 40 us body reads
+as 12 ms/s while really costing 0.4 ms/s. Size `calls` so `calls / seconds` is the
 real cadence — 5–20/s for anything a beat, a tick, a remote or a player drives — and size the data
 like the real thing (the whole 550-descendant character, the real model, real captured argument
 shapes). Then convert every result the same way:
@@ -141,7 +141,7 @@ shapes). Then convert every result the same way:
 and rank the offenders by that ms/s. Per-call microseconds on their own do not tell you what to fix;
 the ranked ms/s list does. Write that list down before you write any candidate.
 
-The capture holds `frameLimit` frames, max 256. At 60 fps 128 frames is ~2.1s, 256 is ~4.3s.
+The capture holds up to `frameLimit` frames, max 256, and fewer when busy frames fill its buffers. At 60 fps 128 frames is ~2.1s, 256 is ~4.3s.
 Anything earlier is evicted and you'll be reading the tail of your load. So:
 
 - `seconds` ≤ frames / 60. Default 2s with 128 frames is the right pairing. (The 60 is a
@@ -250,9 +250,9 @@ How to read it:
 - **Your labels** are the targets' own, plus any `debug.profilebegin` names you passed in `labels`. They
   usually come back as `::label`, and the report matches either form. When you search a session yourself,
   use a mask that finds both, like `FindTimerId("*Combat.ResolveHit", true)`.
-- **`Sleep` [Runtime] at the top of the self-time list** is the engine idling until the next
-  frame — headroom, not cost. If it's the biggest thing, the load you sent wasn't heavy enough to
-  matter at this frame rate. Ignore it and read the next rows; don't try to optimize it away.
+- **`Sleep` [Runtime] at the top of the self-time list** is worker threads
+  waiting for work, summed over all of them. It's normal even when the main thread is overloaded, so it doesn't show
+  headroom. Ignore it, and judge the load by frame time and the next rows.
 - **`$Script`** is every un-labelled Luau scope. The sampled functions listed under the scopes say
   which ones it was. Without LibMP in the place, that list and your sections are all you get.
 - **`Lua/GC` / `Luau/GC`** climbing with a rising heap delta means the function allocates tables, strings or
@@ -368,13 +368,14 @@ menu works too.
 
 `profile_scripts { memory = 10 }` names a script whose memory grows, so start there. Leaked connections and
 loops can cost frame time while holding little memory. For those, run this at three points about a minute
-apart; the slope in µs per second of uptime is the finding.
+apart; the slope in µs per second of uptime is the finding. Don't time `Heartbeat`'s own `dt`: the server waits out
+each 60th of a second, so 5 ms more work a frame moved it by 1 ms, and `Stats.HeartbeatTime` by all 5.
 
 ```lua
 -- context = "server"
-local RS = game:GetService("RunService")
+local RS, Stats = game:GetService("RunService"), game:GetService("Stats")
 local t, n = {}, 0
-local c = RS.Heartbeat:Connect(function(dt) t[#t+1] = dt; n += 1 end)
+local c = RS.Heartbeat:Connect(function() t[#t+1] = Stats.HeartbeatTime; n += 1 end)
 while n < 120 do RS.Heartbeat:Wait() end
 c:Disconnect()
 table.sort(t)

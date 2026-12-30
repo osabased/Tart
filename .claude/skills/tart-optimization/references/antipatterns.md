@@ -61,7 +61,8 @@ the same `FindFirstChild` name appears hundreds of times in one file.
 **Why it is terrible.** Four costs at once. (a) Every flag is a real instance: allocation, tree
 mutation, memory, a GC object. (b) It is **replicated to every client** when created and destroyed,
 whether or not any client needs it. (c) Every read is a name lookup: measured across real places, a
-table read is ~0.01 µs and `FindFirstChild` ~0.12 µs, so **~12×**, and it is usually the single
+table read is ~0.01 µs and `FindFirstChild` ~0.12 µs, so **~12×** (a flag that isn't there costs over 1 µs
+under a parent with 500 children, as all of them are compared), and it is usually the single
 most-executed operation in the file. (d) *Every tree walk in the game* gets more expensive.
 Characters in the wild carry 500+ descendants, 100+ of them state and cosmetic instances.
 
@@ -149,15 +150,16 @@ sets) must stay authoritative. Split those deliberately.
 `Random.new()` inside a function that runs per hit, per tick or per player action.
 
 **Why it is terrible.** These allocate, and several of them **accumulate**. `LoadAnimation` per play
-mints a new track every call (a measured 70 calls produced 70 distinct retained tracks), and the
-engine caps an Animator at 256, after which it *refuses to play new ones* and only logs it. Instance
+mints a new track every call (a measured 70 calls produced 70 distinct retained tracks), and an
+Animator plays 64 at once, after which it *refuses to play new ones* and only logs it. Instance
 churn means tree mutation, replication and GC.
 
 **Price it.** `calls/s × per-call µs` for the CPU, plus the retained objects. The hard limit is
 usually the real bug: it doesn't slow the game down, it breaks a feature.
 
 **The fix.** Create once, reuse: a pool for projectiles and VFX, a cached handle per distinct
-asset. Key caches weakly by owner so a destroyed owner does not leak.
+asset. Key caches by owner and clear the entry when the owner is destroyed. Weak keys don't do it for
+instances: the entry can go while the instance lives, and one whose value refers to its owner never goes.
 
 **Risk.** Reused objects carry state. Reset every property you rely on, and make sure nothing keeps
 a reference to a pooled object after it is returned.
@@ -254,12 +256,13 @@ lines from their openings.
 **Tell.** `v.Enabled = true`, `v.Value = x`, `part.CFrame = …` executed every tick on every affected
 instance, with no comparison against the current value.
 
-**Why it is terrible.** The replication layer and the physics update do work per write, per client.
-It is invisible in a Lua profile because the cost lands in the engine.
+**Why it is terrible.** Less than it looks. Writing the value a part already has (`Transparency`, `CFrame`)
+measured no traffic and no changed event, so only the write and the work of computing the value are wasted. A value
+that really changes is another matter: `Transparency` of 300 parts every frame sent 230 KB/s to one client.
 
 **Price it.** `profile_scripts {}` names the server's changes that fill the network. By hand:
-`writes/s × instances × (write cost + replication cost)`. The Lua-side write is small (measured ~0.1
-µs); the replication and property-changed dispatch are the reason to care.
+`writes/s × instances × (write cost + replication cost)`. The write is small (measured ~0.1 µs), and replication
+counts only for values that change.
 
 **The fix.** `if v.Enabled ~= true then v.Enabled = true end`. Where the whole loop exists only to
 re-assert a constant, set it once at the place that creates the thing.
@@ -278,8 +281,8 @@ particle, per damage number. Several remotes that are really one event with a di
 remotes per hit is 20 messages per hit per client.
 
 **Price it.** `profile_scripts {}` names the remotes that fill the network. By hand: `calls × clients`
-messages against one call carrying a table. The CPU is rarely the issue; the bandwidth and the
-client-side receive cost are.
+messages against one call carrying a table. For the same data it saves less than the message count suggests: 20 small fires a frame against one measured 18% less traffic and 43% less
+server time.
 
 **The fix.** Batch the tick's changes into one event with a list. Merge remotes that share a
 handler into one with a discriminant.
@@ -295,8 +298,8 @@ handler into one with a discriminant.
 nothing. A label name that does not describe the range it covers ("Sun checking" that also wraps
 everything else).
 
-**Why it is terrible.** You will draw conclusions from it. A leaked scope corrupts the scope stack
-for that thread, which can zero out **every** label in the script. A label whose range changes with a
+**Why it is terrible.** You will draw conclusions from it. A leaked scope stays open until
+its thread yields or ends, so its label takes in everything after it. A label whose range changes with a
 branch means two different things in two runs.
 
 **The fix.** Keep every pair balanced at one depth and let the name describe exactly the range

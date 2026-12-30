@@ -105,11 +105,10 @@ right; the note says what to watch.
 4. **Replace the linear scan.** `table.find` / `for ... if v.Name ==` inside a hot path → a dict
    keyed by the thing you look up, built once and maintained. Watch: keys that change.
 5. **Stop allocating.** Reuse a scratch table (`table.clear`), `table.create(n)` when the size is
-   known, a `buffer` for dense numeric data, `string.format` once instead of `..` in a loop,
-   `Vector3` math via the `vector` library. Watch: a reused table escaping to a caller who keeps it.
+   known, a `buffer` for dense numeric data, `table.concat` instead of growing a string with `..` in a loop.
+   `Vector3` math doesn't allocate. Watch: a reused table escaping to a caller who keeps it.
 6. **Batch instance writes.** One `PivotTo` instead of per-part `CFrame`, `BulkMoveTo` for many
-   parts, set `Parent` last when building. Watch: order-dependent replication (a client seeing
-   the part before its properties).
+   parts, set `Parent` last when building. Watch: code that reads a part's position between the writes.
 7. **Cheaper primitives.** `WorldRoot:Raycast` with a tight `RaycastParams` and a filter list
    instead of a broad one; `GetPartBoundsInBox` with `OverlapParams.MaxParts`; `workspace:
    GetPartsInPart` avoided on complex meshes. Watch: results that differ at the edges.
@@ -122,10 +121,13 @@ right; the note says what to watch.
    entities (pathing scores, LOS checks). The frame waits for every parallel phase to finish, so
    this only helps when the work is split across several Actors running at once. One job that
    can't be split costs the frame the same on an Actor as on the main thread; use 8 for that.
-   Watch: anything touching instances must be inside `task.synchronize`. To check the join
-   before building on it: an Actor that desynchronizes and busy-waits N ms per frame should push
-   `Heartbeat` dt up by N.
-10. **`--!native`**, or `@native` on one function, for numeric loops in server scripts. It doesn't help
+   Watch: writing properties, making or destroying instances, and any call
+   the docs don't mark thread-safe need `task.synchronize`. Reads and queries such as `Raycast`, `FindFirstChild` and
+   `part.CFrame` run in parallel. To check the join
+   before building on it: an Actor that desynchronizes and busy-waits 25 ms per frame should push `Heartbeat` dt to
+   25 ms. A wait that fits in the frame's idle time doesn't show.
+10. **`--!native`**, or `@native` on one function, for numeric loops in server scripts (on clients it only works on Android).
+   A breakpoint turns it off for its function, so `sections` and `autoSections` time the interpreted version. It doesn't help
    instance-heavy code. Watch: Studio on Windows ran the same loop no faster with it, in edit or in a
    playtest, so timing it there says nothing; report it as unmeasured, to be timed on a live server.
    `--!optimize 2` is what live games use by default, so adding it isn't a win; `--!optimize 1` left in a
@@ -157,12 +159,12 @@ The candidate keeps a `debug.profilebegin`/`debug.profileend` pair around the ho
 changed, so the Step 10 benchmark, the Step 13 re-observe and every later pass see it by name. Name
 it `<Module>.<function>`, so numbers line up across passes; labels the game already has stay. The
 rules for placing one are in [the labeller prompt](scan.md#the-labeller--prompt-for-the-step-2-label-pass).
-An unbalanced pair zeroes every label in the script and Equiv won't catch that, so check that the
-label shows up with `n > 0` in the Step 10 report.
+A begin without its end takes in everything after it and Equiv won't catch that, so check that the
+label shows up with `n > 0` and a believable time in the Step 10 report.
 
 ### Structural rewrites: buffers and flat arrays, on request
 
-These two are often the biggest wins and both change a data shape, so they're proposed first and
+Both change a data shape, so they're proposed first and
 built only when the user asks (Step 0, question 3, or a yes in Step 8):
 
 - **Buffers for expensive network traffic.** A remote fired often with tables of numbers,
@@ -172,8 +174,9 @@ built only when the user asks (Step 0, question 3, or a yes in Step 8):
   with the `Network` scopes and the remote's KB/s ([network scopes](scopes/network.md)), not just script time.
 - **Flattening nested loops.** Nested `for x … for z …` over `grid[x][z]` (world generation, chunk
   meshing, cellular automata, pathing grids) → one flat array indexed `(z - 1) * width + x`
-  (`table.create(width * depth)`, or a `buffer` for numeric cells), neighbours by index offset,
-  each cell's noise sampled once. An O(n²) all-pairs check → a spatial hash keyed by cell, so each
+  (`table.create(width * depth)`, or a `buffer` for numeric cells), neighbours by index offset, `x` in the inner loop,
+  each cell's noise sampled once. Hold the rows in locals first (`local row = grid[x]`, and those either side for
+  neighbours): that changes no data shape and measured faster than the flat array in interpreted Luau. An O(n²) all-pairs check → a spatial hash keyed by cell, so each
   entity only checks its neighbours. Watch: wrap-around at row edges, and every place that still
   indexes `grid[x][z]`.
 

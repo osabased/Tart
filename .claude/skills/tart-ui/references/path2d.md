@@ -29,7 +29,7 @@ path.Parent = frame
 - `Closed = true` joins the last point to the first, from 3 points up.
 - `Thickness` is in pixels, 0 to 100.
 - A child `UIGradient` colours the stroke.
-- `GetMaxControlPoints()` gives the limit. The docs say 100 there and 50 under `SetControlPoints`, so ask it before a long graph line.
+- A path takes 100 points (`GetMaxControlPoints()`), and `SetControlPoints` throws past that.
 - `SelectedControlPoint` and `SelectedControlPointData` are for Studio's editor. Game scripts can't read them.
 
 Build it with `Instance.new` like other structure. When a point moves at runtime, call

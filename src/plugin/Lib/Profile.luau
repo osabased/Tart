@@ -13,7 +13,6 @@
 
 local CollectionService = game:GetService("CollectionService")
 local EncodingService = game:GetService("EncodingService")
-local InsertService = game:GetService("InsertService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 
@@ -170,19 +169,23 @@ function Profile.Install(): (ModuleScript?, string?)
 	if existing then
 		return existing, nil
 	end
-	local ok, container = pcall(InsertService.LoadAsset, InsertService, LIBMP_ASSET_ID)
+	-- InsertService:LoadAsset refuses what the place's owner doesn't own.
+	local ok, objects = pcall(function(): { Instance }
+		return (game :: any):GetObjects(`rbxassetid://{LIBMP_ASSET_ID}`)
+	end)
 	if not ok then
-		return nil, `couldn't insert LibMP from the Creator Store: {container}`
+		return nil, `couldn't insert LibMP from the Creator Store: {objects}`
 	end
-	local module = container:FindFirstChildWhichIsA("ModuleScript", true)
+	local root = objects[1]
+	local module = if not root or root:IsA("ModuleScript") then root else root:FindFirstChildWhichIsA("ModuleScript", true)
 	if not module then
-		container:Destroy()
+		if root then root:Destroy() end
 		return nil, "the LibMP asset didn't contain a ModuleScript"
 	end
 	module.Name = "LibMP"
 	module.Parent = ReplicatedStorage
 	CollectionService:AddTag(module, "excludeLOC")
-	container:Destroy()
+	if root ~= module then root:Destroy() end
 	cached = nil
 	return module, nil
 end
