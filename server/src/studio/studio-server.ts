@@ -107,12 +107,16 @@ export class StudioServer {
 		let until = Infinity;
 		void test.launched().then(() => (until = Date.now() + studioServer.listedWithinMs));
 		const playing = new Set<string>();
+		const asked = new Set<string>();
+		// Not waited for, as a window that doesn't answer would hold up the others.
+		const look = async (id: string) => {
+			asked.add(id);
+			const state = await this.ask("get_studio_state", { studio_id: id }, studioServer.listedWithinMs).catch(() => undefined);
+			if (state && /Studio Mode: Play/.test(textOf(state.content))) playing.add(id);
+			else asked.delete(id);
+		};
 		for (;; await sleep(studioServer.lookEveryMs)) {
-			const unknown = (await this.list()).filter(({ id, name }) => !name && !playing.has(id));
-			await Promise.all(unknown.map(async ({ id }) => {
-				const state = await this.ask("get_studio_state", { studio_id: id }, studioServer.listedWithinMs).catch(() => undefined);
-				if (state && /Studio Mode: Play/.test(textOf(state.content))) playing.add(id);
-			}));
+			for (const { id, name } of await this.list()) if (!name && !asked.has(id)) void look(id);
 			const [first] = playing;
 			if (first && playing.size >= test.studios) return first;
 			if (!test.live) throw new Error("the playtest has ended");
