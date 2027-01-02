@@ -29,6 +29,7 @@ import { PartJoiner, sendInFrames } from "./parts.js";
 import { routeFor } from "./routing.js";
 import { whileTelling } from "../progress.js";
 import { WAITING_FOR_ITS_TURN, oneStart } from "../studio/starts.js";
+import { liftAtStart } from "../studio/full-rate.js";
 import { borrowed, studioSettings } from "../studio-settings.js";
 import { Session, type Connection, type ProgressUpdate } from "./session.js";
 import type { Playtest } from "./playtest.js";
@@ -73,6 +74,7 @@ export function startBridge(registry: SessionRegistry, service: ToolService): Pr
 		wss.once("listening", () => {
 			log(`bridge listening on ws://${config.host}:${config.port}`);
 			wss.off("error", reject);
+			registry.opened();
 			wss.on("error", (err) => log("bridge error:", err.message));
 			resolve(wss);
 		});
@@ -554,7 +556,8 @@ async function handleTest(socket: WebSocket, msg: IncomingMessage, window: Sessi
 				replyOk(socket, msg, { connected: false, reason: test?.ended ?? (params.test === undefined ? "no playtest is running" : "the playtest ended") });
 				return;
 			}
-			replyOk(socket, msg, { ...await test.connected(params.clients, Array.isArray(params.named) ? params.named : []) });
+			const [joined] = await Promise.all([test.connected(params.clients, Array.isArray(params.named) ? params.named : []), liftAtStart(registry, window, test)]);
+			replyOk(socket, msg, { ...joined });
 			return;
 		case "test/ready":
 			if (!test?.live) {

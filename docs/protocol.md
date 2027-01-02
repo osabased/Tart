@@ -719,9 +719,11 @@ comes with an MCP server that does all three, so the bridge starts that one (`st
 - **Studio draws a window without the focus at a quarter of its rate**, 15 fps of 60, which spoils whatever times frames. Any
   call to its own server lifts that for 30 s, or, when a playtest is open or starts meanwhile, until about 30 s after that ends.
   Nothing ends it sooner: not closing the connection, and a plugin may not read or set `FramerateCap`. So only `profile_scripts`
-  and a `run_timeline` whose code names `Profile` or `LibMP` ask for it (`studio/full-rate.ts`), once per playtest. They wait for
-  it, 0.3 to 4 s as Studio looks for the server every 5 s, since a small place can be playable sooner. They say when it can't be
-  had, at once if Studio's settings have the server off. Measured in Studio 0.752, whose log has each change as `Pushing` and
+  and a `run_timeline` whose code names `Profile` or `LibMP` ask for it (`studio/full-rate.ts`), once per playtest. A call that
+  starts one has it lifted meanwhile: `test/await` answers once it is. In a playtest that is open already they wait 0.3 to 4 s
+  for it, as Studio looks for the server every 5 s. With several players each side is a Studio with a limit of its own, which
+  ends as soon as that Studio is connected, so Tart waits until the server lists them all. They say when it can't be had, at
+  once if Studio's settings have the server off. Measured in Studio 0.752, whose log has each change as `Pushing` and
   `Popping throttle render state`.
 
 ## Luau gotchas

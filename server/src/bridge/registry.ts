@@ -42,7 +42,7 @@ export class SessionRegistry extends EventEmitter {
 	/** By sessionId, and kept once given, so a window that reconnects is still called the same. */
 	private readonly handles = new Map<string, string>();
 	private readonly returning = new Map<string, ReturningWindow>();
-	private readonly settlesAt = Date.now() + config.returnMs;
+	private settlesAt = Date.now() + config.returnMs;
 	/** Before a playtest in a window: brings it up to date with the files it was opened from. See studio/opened.ts. */
 	refresh: (window: Session) => Promise<FilesNow | undefined> = async () => undefined;
 	private announced = "";
@@ -51,6 +51,11 @@ export class SessionRegistry extends EventEmitter {
 	constructor(private readonly manifest: Manifest) {
 		super();
 		this.rebuild();
+	}
+
+	/** Windows can come from now on, which may be long after an agent's own process, that took the bridge over, has made this. */
+	opened(): void {
+		this.settlesAt = Date.now() + config.returnMs;
 	}
 
 	get(sessionId: string): Session | undefined {

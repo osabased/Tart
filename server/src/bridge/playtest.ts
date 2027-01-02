@@ -90,6 +90,12 @@ export class Playtest {
 		return this.live && this.closingSince !== undefined;
 	}
 
+	/** How many Studios it has to itself: none when it is played in its window, else one for its server and each client. */
+	get studios(): number {
+		const clients = Math.max(this.launching ?? 0, this.clients.length);
+		return this.server?.alsoClient || (!this.server && clients < 2) ? 0 : clients + 1;
+	}
+
 	/** Whether Studio would refuse to start another beside it. A person's says nothing when it's done, so once it closes Studio is asked. */
 	get holdsStudio(): boolean {
 		return this.live && (this.byTart ? this.reported === undefined : !this.closing);
