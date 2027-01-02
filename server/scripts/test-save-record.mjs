@@ -13,6 +13,7 @@ const { recorder } = await import("../dist/studio/recording.js");
 const { config } = await import("../dist/config.js");
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fake-studio-server.mjs");
+const STOP = 'await tart.playtest({ action: "stop" })';
 const shop = { id: "shop", name: "Shop.rbxl", mode: "Edit" };
 
 /** `answers` is what Studio's server says from then on. */
@@ -127,7 +128,6 @@ async function withPlays(t) {
 describe("a playtest with record", () => {
 	const RUN = 'await tart.playtest({ action: "run", record: true })';
 	const START = 'await tart.playtest({ action: "start", record: true })';
-	const STOP = 'await tart.playtest({ action: "stop" })';
 
 	test("gives its video, collected before the game ends, and says when Studio cut it short or it is lost", async (t) => {
 		const { run, answers, actions, atStop } = await withPlays(t);
@@ -175,6 +175,7 @@ describe("a playtest with record", () => {
 });
 
 describe("the full frame rate of a window without the focus", () => {
+	const START = 'await tart.playtest({ action: "start" })';
 	const PROFILE = "await tart.profile_scripts({}); return 1";
 	async function withRate(t) {
 		t.after(() => (config.fullRate = false));
@@ -185,8 +186,6 @@ describe("the full frame rate of a window without the focus", () => {
 	test("is there before frames are timed, asked for once a playtest, and never by what times none", async (t) => {
 		const { run, answers, asked, during } = await withRate(t);
 		answers();
-		const START = 'await tart.playtest({ action: "start" })';
-		const STOP = 'await tart.playtest({ action: "stop" })';
 		const timeline = (server) => `await tart.run_timeline(${js({ events: [{ at: 0, server }] })}); return 1`;
 		await run(`${START}; await tart.run_luau({ code: "return 1", context: "server" }); ${STOP}; ${timeline("return 1")}`);
 		assert.deepEqual(asked(), []);
@@ -217,9 +216,8 @@ describe("the full frame rate of a window without the focus", () => {
 			await launch(2);
 			before = asked();
 		};
-		const STOP = 'await tart.playtest({ action: "stop" })';
 		assert.equal(await run(PROFILE), "1");
-		for (const { id } of all.slice(1)) assert.ok(before.some((line) => line.startsWith(`get_studio_state ${id} `)), id);
+		for (const { id } of all.slice(1)) assert.ok(before.some((line) => line.trim() === `get_studio_state ${id}`), id);
 
 		await run(STOP);
 		answers(0, { studios: [all.slice(0, 3)] });
@@ -228,7 +226,7 @@ describe("the full frame rate of a window without the focus", () => {
 
 	test("is said to be missing when Studio's server isn't on, which isn't looked into at every call", async (t) => {
 		const { run, answers } = await withRate(t);
-		await run('await tart.playtest({ action: "start" })');
+		await run(START);
 		answers(0, { studios: [[]] });
 		assert.match(await run(PROFILE), /quarter of its frame rate.*Enable Studio as MCP server/);
 		studioServer.command = "gone";
@@ -240,7 +238,7 @@ describe("the full frame rate of a window without the focus", () => {
 		answers();
 		studioServer.settings = mkdtempSync(join(folder, "settings-"));
 		const choose = (account, settings) => writeFileSync(join(studioServer.settings, `${account}.json`), JSON.stringify(settings));
-		await run('await tart.playtest({ action: "start" })');
+		await run(START);
 		choose(1, { "mcp-server": { enabled: false } });
 		choose(2, {});
 		assert.match(await run(PROFILE), /server is off\. .*Enable Studio as MCP server/);

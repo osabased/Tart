@@ -32,6 +32,8 @@ export interface Origin {
 	ready?: ReadyChecks;
 	/** What became of the window's files, for the test that it starts. */
 	files?: FilesNow;
+	/** Set when it times frames, with why Studio's limit on them couldn't be lifted. See studio/full-rate.ts. */
+	frames?: { problem?: string };
 	/** The agent's own call, when it is one that a tool made. */
 	outer?: string;
 }
