@@ -73,6 +73,7 @@ export function startBridge(registry: SessionRegistry, service: ToolService): Pr
 		wss.once("listening", () => {
 			log(`bridge listening on ws://${config.host}:${config.port}`);
 			wss.off("error", reject);
+			registry.opened();
 			wss.on("error", (err) => log("bridge error:", err.message));
 			resolve(wss);
 		});

@@ -3,8 +3,10 @@ import { it, mock } from "node:test";
 import type { WebSocket } from "ws";
 import { peerFrame, say } from "./peer-frames.js";
 import type { LinkedSocket } from "./links.js";
+import { config } from "../config.js";
 import { localService } from "../mcp.js";
 import { Playtest } from "./playtest.js";
+import { startBridge } from "./server.js";
 import type { Session } from "./session.js";
 import { fakeSocket, openAnswering, openRegistry, openSession, relayFor } from "./stand-ins.testing.js";
 
@@ -367,4 +369,16 @@ it("a request that names a playtest never gets another one, and a guess that cam
 	theirs.drop(true);
 	link().drop(true);
 	assert.equal(tests.current, theirs.test);
+});
+
+it("a process that takes the bridge over long after it started still waits for the windows to come back", async (t) => {
+	const { port } = config;
+	t.after(() => (config.port = port));
+	config.port = 0;
+	t.mock.timers.enable({ apis: ["Date"] });
+	const registry = openRegistry();
+	t.mock.timers.tick(60_000);
+	const bridge = await startBridge(registry, localService(registry));
+	t.after(() => bridge.close());
+	assert.ok(registry.expectedBy("run_luau") > Date.now());
 });
