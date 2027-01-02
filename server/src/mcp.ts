@@ -25,6 +25,7 @@ import type { ProgressUpdate, Session } from "./bridge/session.js";
 import { CLOSE_TOOL, DEFINE_TOOL, KEY_TOOL, LIBS_TOOL, OPEN_TOOL, PUBLISH_TOOL, SAVE_TOOL, STATUS_TOOL, SYNC_TOOL, serverTools } from "./server-tools.js";
 import { OpenedWindows } from "./studio/opened.js";
 import { findPlace } from "./studio/place-files.js";
+import { atFullRate, timesFrames } from "./studio/full-rate.js";
 import { recorded } from "./studio/recording.js";
 import { save } from "./studio/saving.js";
 import { findServable } from "./studio/serving.js";
@@ -300,7 +301,9 @@ async function callLocal(
 			return withErrors(exposed.tool.name, target !== session, await settle(exposed.tool.name, reply, call.id));
 		};
 		const sent = stored ? withoutKey : conditional ? readArgs : args;
-		const settled = (PLAYS.has(exposed.tool.name) ? await recorded(registry, session, sent, run, limits) : await run(sent)) as ToolResult;
+		const tool = exposed.tool.name;
+		const answer = () => (PLAYS.has(tool) ? recorded(registry, session, sent, run, limits) : run(sent));
+		const settled = (timesFrames(tool, sent) ? await atFullRate(registry, session, answer) : await answer()) as ToolResult;
 		if (stored) settled.content.push({ type: "text", text: stored });
 		const result = conditional ? validateRead(exposed, readArgs, ifRevision, settled) : settled;
 		// Only a real reply is cached: a timeout is exactly what's worth retrying.

@@ -261,6 +261,7 @@ claude mcp add tart -e TART_PROJECT="D:/MyGame/default.project.json" -- node "<p
 | `TART_QUERY_MODE` | `query` | How `classic` mode offers queries: `query`, `baseline`, `helpers` or `defer`. |
 | `TART_PLUGINS_DIR` | Studio's plugins folder | Where plugin updates are written. |
 | `TART_AUTO_SYNC` | on | `0` stops Tart from connecting a place to its Rojo or Rogen project without being asked. `tart.sync()` still does. |
+| `TART_FULL_RATE` | on | Studio draws a window without the focus at a quarter of its frame rate. `profile_scripts` and a `run_timeline` that profiles lift that until their playtest ends. `0` leaves it as it is. |
 | `TART_GIT` | `git` | The path to git, if your agent's `PATH` doesn't have it. `off` turns update checks off. |
 
 </details>

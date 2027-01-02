@@ -703,8 +703,9 @@ An upload that was cut off is never sent again: the place may be live already.
 
 ## 13. What only Studio's own server can do
 
-A plugin can neither save a local file nor record video. Studio comes with an MCP server that does both, so the bridge starts
-that one (`studio/studio-server.ts`) for `save` and for `playtest` with `record`, and ends it when it's done. No agent sees its
+A plugin can neither save a local file, nor record video, nor keep a window without the focus at its full frame rate. Studio
+comes with an MCP server that does all three, so the bridge starts that one (`studio/studio-server.ts`) for `save`, for
+`playtest` with `record` and for what times frames, and ends it when it's done. No agent sees its
 50 tools. It knows windows by place id or file name only, so when two could be meant, Tart does nothing and says so.
 
 - **A save goes through the record of opened windows** (`whileSaving` in `studio/opened.ts`): what Tart saved isn't an outdated
@@ -715,6 +716,13 @@ that one (`studio/studio-server.ts`) for `save` and for `playtest` with `record`
 - **Studio ends a recording after 30 s** and reports it as complete. The reply says that the end may be missing.
 - **Studio can stop writing the file early**, and still report the full length as complete. So `seconds` is what the file
   itself says (`studio/mp4.ts`), and the reply says when that is shorter.
+- **Studio draws a window without the focus at a quarter of its rate**, 15 fps of 60, which spoils whatever times frames. Any
+  call to its own server lifts that for 30 s, or, when a playtest is open or starts meanwhile, until about 30 s after that ends.
+  Nothing ends it sooner: not closing the connection, and a plugin may not read or set `FramerateCap`. So only `profile_scripts`
+  and a `run_timeline` whose code names `Profile` or `LibMP` ask for it (`studio/full-rate.ts`), once per playtest. They wait for
+  it, 0.3 to 4 s as Studio looks for the server every 5 s, since a small place can be playable sooner. They say when it can't be
+  had, at once if Studio's settings have the server off. Measured in Studio 0.752, whose log has each change as `Pushing` and
+  `Popping throttle render state`.
 
 ## Luau gotchas
 

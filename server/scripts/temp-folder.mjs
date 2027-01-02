@@ -21,6 +21,8 @@ if (!process.env.TART_TEST_TEMP) {
 	for (const name of ["TART_TEST_TEMP", "TEMP", "TMP", "TMPDIR"]) process.env[name] = own;
 	// No test starts a Studio, so none waits for one that is starting on this machine.
 	process.env.TART_START_PIPE = basename(own);
+	// Nor does any ask the Studio that is open here to draw faster.
+	process.env.TART_FULL_RATE = "0";
 	process.on("exit", () => {
 		try {
 			rmSync(own, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });

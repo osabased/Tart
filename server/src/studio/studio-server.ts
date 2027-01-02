@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -14,11 +15,26 @@ import { textOf } from "../results.js";
 export const studioServer = {
 	command: process.platform === "win32" ? robloxFolder("mcp.bat") : "/Applications/RobloxStudio.app/Contents/MacOS/StudioMCP",
 	args: [] as string[],
+	/** Has a file for each account that used Studio here. */
+	settings: robloxFolder("AssistantSettings"),
 	/** For 2 s after it starts it can list no window, or one without its name. */
 	listedWithinMs: 8_000,
 	lookEveryMs: 100,
 };
 const ANSWERS_WITHIN_MS = 20_000;
+export const TURN_IT_ON = 'Ask the user to turn on "Enable Studio as MCP server" in the MCP settings of Studio\'s Assistant panel';
+
+/** Whether every account that chose has it off. False when that can't be told, as Studio documents none of this. */
+export function isTurnedOff(): boolean {
+	try {
+		const chosen = readdirSync(studioServer.settings)
+			.map((name) => (JSON.parse(readFileSync(join(studioServer.settings, name), "utf8")) as { "mcp-server"?: { enabled?: unknown } })["mcp-server"]?.enabled)
+			.filter((enabled) => enabled !== undefined);
+		return chosen.length > 0 && chosen.every((enabled) => enabled === false);
+	} catch {
+		return false;
+	}
+}
 
 type Place = Pick<OpenWindow, "name" | "placeId">;
 
@@ -73,7 +89,7 @@ export class StudioServer {
 			if (Date.now() < until) continue;
 			if (found.length > 1) throw new Error(`Studio's own server lists ${found.length} windows with ${place.name}. Close the others`);
 			if (found.length === 1) throw new Error("another Studio window doesn't answer, so it isn't sure which one is meant. Ask the user to look for a dialog that is open there");
-			throw new Error(`Studio's own server doesn't list ${place.name}. Ask the user to turn on "Enable Studio as MCP server" in the MCP settings of Studio's Assistant panel`);
+			throw new Error(`Studio's own server doesn't list ${place.name}. ${TURN_IT_ON}`);
 		}
 	}
 

@@ -146,7 +146,9 @@ Anything earlier is evicted and you'll be reading the tail of your load. So:
 
 - `seconds` ≤ frames / 60. Default 2s with 128 frames is the right pairing. (The 60 is a
   playtest's frame rate; the edit DataModel runs far faster, which is why a capture taken there
-  covers less wall time than you'd expect.)
+  covers less wall time than you'd expect. Studio's window needn't have the focus: `profile_scripts` and
+  a `run_timeline` that profiles lift its background limit, a quarter of the full rate, and say so when they can't. What you time in
+  `run_luau` may be under that limit. Studio stays at the full rate until the playtest ends, so stop it when you're done.)
 - `calls / (seconds * 60)` is calls per frame; the tool computes it unless you set `perFrame`. For
   the "one call a frame, what does it cost" number, set `perFrame = 1` and lower `calls`.
 

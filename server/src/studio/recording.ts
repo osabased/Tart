@@ -75,7 +75,7 @@ export class Recording {
 	}
 }
 
-const withNotice = (reply: CallToolResult, notice: string): CallToolResult => ({ ...reply, content: [...reply.content, { type: "text", text: notice }], notice });
+export const withNotice = (reply: CallToolResult, notice: string): CallToolResult => ({ ...reply, content: [...reply.content, { type: "text", text: notice }], notice });
 
 /** Gives the video of a test that is over to the first reply after its end. */
 async function withVideo(test: Playtest | undefined, reply: CallToolResult): Promise<CallToolResult> {

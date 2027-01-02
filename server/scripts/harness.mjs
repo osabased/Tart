@@ -57,7 +57,7 @@ export async function sandbox() {
 	return {
 		home,
 		port,
-		env: { ...process.env, TART_HOME: home, TART_PORT: String(port), TART_NO_DAEMON: "1", TART_MODE: "", TART_GIT: "off", TART_AUTO_SYNC: "0" },
+		env: { ...process.env, TART_HOME: home, TART_PORT: String(port), TART_NO_DAEMON: "1", TART_MODE: "", TART_GIT: "off", TART_AUTO_SYNC: "0", TART_FULL_RATE: "0" },
 		remove: () => rmSync(home, { recursive: true, force: true, maxRetries: 5 }),
 	};
 }

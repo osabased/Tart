@@ -1,7 +1,7 @@
-// Saving to a file and recording video, which Tart has Studio's own MCP server do.
+// Saving to a file, recording video and the full frame rate, which Tart has Studio's own MCP server do.
 
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -10,6 +10,7 @@ const { isWindows, js, records, withStudio } = await import("./fake-studio.mjs")
 const { connectPlugin, until } = await import("./harness.mjs");
 const { studioServer } = await import("../dist/studio/studio-server.js");
 const { recorder } = await import("../dist/studio/recording.js");
+const { config } = await import("../dist/config.js");
 
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), "fake-studio-server.mjs");
 const shop = { id: "shop", name: "Shop.rbxl", mode: "Edit" };
@@ -18,7 +19,7 @@ const shop = { id: "shop", name: "Shop.rbxl", mode: "Edit" };
 async function withServer(t) {
 	const box = await withStudio(t);
 	const script = join(box.folder, "server.json");
-	Object.assign(studioServer, { command: process.execPath, args: [FAKE, script], listedWithinMs: 300, lookEveryMs: 5 });
+	Object.assign(studioServer, { command: process.execPath, args: [FAKE, script], settings: box.folder, listedWithinMs: 300, lookEveryMs: 5 });
 	const answers = (next) => writeFileSync(script, JSON.stringify({ studios: [[shop]], ...next }));
 	const asked = () => (existsSync(`${script}.asked`) ? readFileSync(`${script}.asked`, "utf8").trim().split("\n") : []);
 	return { ...box, answers, asked };
@@ -86,13 +87,15 @@ async function withPlays(t) {
 	const box = await withServer(t);
 	const actions = [];
 	const atStop = [];
+	/** What happens in the window during a call, by the tool's name. */
+	const during = {};
 	let test;
 	const end = async () => {
 		await test.peer.close();
 		await window.request("test/ended", { id: test.id, reason: "stopped" });
 	};
 	const onCall = async ({ id: call, name, arguments: { action, ...others } }) => {
-		if (name !== "playtest") return undefined;
+		if (name !== "playtest") return void (await during[name]?.());
 		actions.push(action);
 		assert.equal(others.record, undefined, "Studio's plugin doesn't know it");
 		if (action === "start") {
@@ -111,7 +114,7 @@ async function withPlays(t) {
 		writeFileSync(files.manifest, JSON.stringify({ video: { duration_seconds: seconds } }));
 		box.answers({ ...(seconds && { video: files }), ...next });
 	};
-	return { ...box, answers, actions, atStop, byHand: () => end() };
+	return { ...box, answers, actions, atStop, during, byHand: () => end() };
 }
 
 describe("a playtest with record", () => {
@@ -161,5 +164,56 @@ describe("a playtest with record", () => {
 		await byHand();
 		assert.match(await run('return (await tart.playtest({ action: "start" })).data.video.seconds'), /^30/);
 		assert.doesNotMatch(await run(`return ${STOP}`), /video/);
+	});
+});
+
+describe("the full frame rate of a window without the focus", () => {
+	const PROFILE = "await tart.profile_scripts({}); return 1";
+	async function withRate(t) {
+		t.after(() => (config.fullRate = false));
+		config.fullRate = true;
+		return withPlays(t);
+	}
+
+	test("is there before frames are timed, asked for once a playtest, and never by what times none", async (t) => {
+		const { run, answers, asked, during } = await withRate(t);
+		answers();
+		const START = 'await tart.playtest({ action: "start" })';
+		const STOP = 'await tart.playtest({ action: "stop" })';
+		const timeline = (server) => `await tart.run_timeline(${js({ events: [{ at: 0, server }] })}); return 1`;
+		await run(`${START}; await tart.run_luau({ code: "return 1", context: "server" }); ${STOP}; ${timeline("return 1")}`);
+		assert.deepEqual(asked(), []);
+
+		const counts = [];
+		during.profile_scripts = during.run_timeline = () => void counts.push(asked().filter((line) => line.startsWith("get_studio_state")).length);
+		await run(timeline("tart.Profile.Observe({})"));
+		await run(START);
+		assert.match(await run(PROFILE), /full frame rate.* until this playtest ends/);
+		assert.equal(await run(PROFILE), "1");
+		await run(`${STOP}; ${START}`);
+		await run(PROFILE);
+		assert.deepEqual(counts, [1, 2, 2, 3]);
+	});
+
+	test("is said to be missing when Studio's server isn't on, which isn't looked into at every call", async (t) => {
+		const { run, answers } = await withRate(t);
+		answers(0, { studios: [[]] });
+		assert.match(await run(PROFILE), /quarter of its frame rate.*Enable Studio as MCP server/);
+		studioServer.command = "gone";
+		assert.match(await run(PROFILE), /Enable Studio as MCP server/);
+	});
+
+	test("isn't waited for when Studio's settings have its server off for every account", async (t) => {
+		const { run, answers, asked, folder } = await withRate(t);
+		answers();
+		studioServer.settings = mkdtempSync(join(folder, "settings-"));
+		const choose = (account, settings) => writeFileSync(join(studioServer.settings, `${account}.json`), JSON.stringify(settings));
+		choose(1, { "mcp-server": { enabled: false } });
+		choose(2, {});
+		assert.match(await run(PROFILE), /server is off\. .*Enable Studio as MCP server/);
+		assert.deepEqual(asked(), []);
+		choose(2, { "mcp-server": { enabled: true } });
+		assert.equal(await run(PROFILE), "1");
+		assert.ok(asked().length > 0);
 	});
 });

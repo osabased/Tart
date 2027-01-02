@@ -10,6 +10,7 @@ const say = (text, isError) => ({ content: [{ type: "text", text }], ...(isError
 function answer(name, args) {
 	if (name === "list_roblox_studios") return say(JSON.stringify({ studios: answers.studios[Math.min(looks++, answers.studios.length - 1)] }));
 	appendFileSync(`${script}.asked`, `${name} ${args.studio_id} ${args.is_start ?? ""}\n`);
+	if (name === "get_studio_state") return say("- Current Studio Mode: Play");
 	if (name === "save_place") {
 		if (answers.save.status === "Saved") writeFileSync(answers.save.filePath, answers.save.writes);
 		return { content: [...say(answers.save.message ?? "").content, ...say(JSON.stringify(answers.save)).content] };
