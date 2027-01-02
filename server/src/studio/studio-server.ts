@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { Playtest } from "../bridge/playtest.js";
 import type { SessionRegistry } from "../bridge/registry.js";
 import type { Session } from "../bridge/session.js";
 import type { OpenWindow } from "../bridge/windows.js";
@@ -60,6 +61,15 @@ export class StudioServer {
 	static async connect(window: Session, registry: SessionRegistry, limits?: CallLimits): Promise<StudioServer> {
 		const place: Place = { name: window.placeName, placeId: window.placeId };
 		if (registry.windows().open.filter((each) => isAlike(each, place)).length > 1) throw new Error(`${place.name} is open twice, and Studio's own server can't tell the windows apart. Close one`);
+		return StudioServer.begin((server) => server.find(place, limits), limits);
+	}
+
+	/** Once it has every Studio of a playtest with several players, which may still be starting. They have no names. */
+	static connectTo(test: Playtest): Promise<StudioServer> {
+		return StudioServer.begin((server) => server.findAllOf(test));
+	}
+
+	private static async begin(find: (server: StudioServer) => Promise<string>, limits?: CallLimits): Promise<StudioServer> {
 		const { command, args } = studioServer;
 		if (!existsSync(command)) throw new Error(`Studio's own MCP server isn't at ${command}. It comes with Studio, so ask the user to update it`);
 		// Nothing else in the bridge needs these.
@@ -70,7 +80,7 @@ export class StudioServer {
 		const server = new StudioServer(client, transport.pid, "");
 		try {
 			await (limits ? untilAborted(connecting, limits.signal) : connecting);
-			server.studio = await server.find(place, limits);
+			server.studio = await find(server);
 			return server;
 		} catch (err) {
 			await server.close();
@@ -81,7 +91,7 @@ export class StudioServer {
 	private async find(place: Place, limits?: CallLimits): Promise<string> {
 		for (const until = Date.now() + studioServer.listedWithinMs; ; await sleep(studioServer.lookEveryMs)) {
 			limits?.signal.throwIfAborted();
-			const { studios } = JSON.parse(textOf((await this.ask("list_roblox_studios", {}, ANSWERS_WITHIN_MS)).content)) as { studios: Listed[] };
+			const studios = await this.list();
 			const found = studios.filter((each) => each.name && isAlike(placeOf(each), place));
 			// One that hasn't answered may be another of that name.
 			const isSettled = studios.every(({ name, mode }) => name || mode === "Unavailable");
@@ -91,6 +101,27 @@ export class StudioServer {
 			if (found.length === 1) throw new Error("another Studio window doesn't answer, so it isn't sure which one is meant. Ask the user to look for a dialog that is open there");
 			throw new Error(`Studio's own server doesn't list ${place.name}. ${TURN_IT_ON}`);
 		}
+	}
+
+	private async findAllOf(test: Playtest): Promise<string> {
+		let until = Infinity;
+		void test.launched().then(() => (until = Date.now() + studioServer.listedWithinMs));
+		const playing = new Set<string>();
+		for (;; await sleep(studioServer.lookEveryMs)) {
+			const unknown = (await this.list()).filter(({ id, name }) => !name && !playing.has(id));
+			await Promise.all(unknown.map(async ({ id }) => {
+				const state = await this.ask("get_studio_state", { studio_id: id }, studioServer.listedWithinMs).catch(() => undefined);
+				if (state && /Studio Mode: Play/.test(textOf(state.content))) playing.add(id);
+			}));
+			const [first] = playing;
+			if (first && playing.size >= test.studios) return first;
+			if (!test.live) throw new Error("the playtest has ended");
+			if (Date.now() >= until) throw new Error(`Studio's own server lists ${playing.size} of the playtest's ${test.studios} windows`);
+		}
+	}
+
+	private async list(): Promise<Listed[]> {
+		return (JSON.parse(textOf((await this.ask("list_roblox_studios", {}, ANSWERS_WITHIN_MS)).content)) as { studios: Listed[] }).studios;
 	}
 
 	private async ask(name: string, args: Record<string, unknown>, timeout: number): Promise<CallToolResult> {

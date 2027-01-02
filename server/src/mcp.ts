@@ -303,7 +303,7 @@ async function callLocal(
 		const sent = stored ? withoutKey : conditional ? readArgs : args;
 		const tool = exposed.tool.name;
 		const answer = () => (PLAYS.has(tool) ? recorded(registry, session, sent, run, limits) : run(sent));
-		const settled = (timesFrames(tool, sent) ? await atFullRate(registry, session, answer) : await answer()) as ToolResult;
+		const settled = (timesFrames(tool, sent) ? await atFullRate(registry, session, call.id, answer) : await answer()) as ToolResult;
 		if (stored) settled.content.push({ type: "text", text: stored });
 		const result = conditional ? validateRead(exposed, readArgs, ifRevision, settled) : settled;
 		// Only a real reply is cached: a timeout is exactly what's worth retrying.

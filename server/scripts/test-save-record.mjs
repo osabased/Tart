@@ -91,17 +91,24 @@ async function withPlays(t) {
 	const during = {};
 	let test;
 	const end = async () => {
-		await test.peer.close();
+		for (const peer of test.peers) await peer.close();
 		await window.request("test/ended", { id: test.id, reason: "stopped" });
 	};
+	/** As the plugin does it for a call: one with several players has a Studio for each side. Gives what `test/await` said. */
+	const launch = async (call, players = 1) => {
+		const { id } = (await window.request("test/start", { players }, call)).result;
+		const joined = window.request("test/await", { test: id, clients: players }, call);
+		const onCall = ({ name, arguments: { action } }) => void (name === "peer" && action === "stop" && (atStop.push(box.asked()), setTimeout(end, 5)));
+		test = { id, peers: [await window.playtest({ role: "server", alsoClient: players === 1, test: id, onCall })] };
+		for (let player = 1; players > 1 && player <= players; player++) test.peers.push(await window.playtest({ role: "client", player, test: id }));
+		return (await joined).result;
+	};
 	const onCall = async ({ id: call, name, arguments: { action, ...others } }) => {
-		if (name !== "playtest") return void (await during[name]?.());
+		if (name !== "playtest") return void (await during[name]?.((players) => launch(call, players)));
 		actions.push(action);
 		assert.equal(others.record, undefined, "Studio's plugin doesn't know it");
 		if (action === "start") {
-			const { id } = (await window.request("test/start", { players: 1 }, call)).result;
-			const peer = await window.playtest({ role: "server", alsoClient: true, test: id, onCall: ({ name, arguments: { action } }) => void (name === "peer" && action === "stop" && (atStop.push(box.asked()), setTimeout(end, 5))) });
-			test = { id, peer };
+			await launch(call);
 			return { content: [{ type: "text", text: "started" }], structuredContent: { open: true, players: 1 } };
 		}
 		await window.request("test/stop", { test: test.id }, call);
@@ -185,9 +192,14 @@ describe("the full frame rate of a window without the focus", () => {
 		assert.deepEqual(asked(), []);
 
 		const counts = [];
-		during.profile_scripts = during.run_timeline = () => void counts.push(asked().filter((line) => line.startsWith("get_studio_state")).length);
-		await run(timeline("tart.Profile.Observe({})"));
-		await run(START);
+		const count = () => void counts.push(asked().filter((line) => line.startsWith("get_studio_state")).length);
+		during.profile_scripts = count;
+		during.run_timeline = async (launch) => {
+			assert.equal((await launch()).connected, true);
+			count();
+		};
+		assert.equal(await run(timeline("tart.Profile.Observe({})")), "1");
+		await run(`${STOP}; ${START}`);
 		assert.match(await run(PROFILE), /full frame rate.* until this playtest ends/);
 		assert.equal(await run(PROFILE), "1");
 		await run(`${STOP}; ${START}`);
@@ -195,8 +207,28 @@ describe("the full frame rate of a window without the focus", () => {
 		assert.deepEqual(counts, [1, 2, 2, 3]);
 	});
 
+	test("is there on every side of a playtest with several players, each a Studio that may be listed late", async (t) => {
+		const { run, answers, asked, during } = await withRate(t);
+		const side = (id) => ({ id, name: null });
+		const all = [shop, side("server"), side("one"), side("two")];
+		answers(0, { studios: [[shop], [shop, side("server")], all] });
+		let before;
+		during.profile_scripts = async (launch) => {
+			await launch(2);
+			before = asked();
+		};
+		const STOP = 'await tart.playtest({ action: "stop" })';
+		assert.equal(await run(PROFILE), "1");
+		for (const { id } of all.slice(1)) assert.ok(before.some((line) => line.startsWith(`get_studio_state ${id} `)), id);
+
+		await run(STOP);
+		answers(0, { studios: [all.slice(0, 3)] });
+		assert.match(await run(PROFILE), /quarter of its frame rate.*lists 2 of the playtest's 3 windows/);
+	});
+
 	test("is said to be missing when Studio's server isn't on, which isn't looked into at every call", async (t) => {
 		const { run, answers } = await withRate(t);
+		await run('await tart.playtest({ action: "start" })');
 		answers(0, { studios: [[]] });
 		assert.match(await run(PROFILE), /quarter of its frame rate.*Enable Studio as MCP server/);
 		studioServer.command = "gone";
@@ -208,12 +240,13 @@ describe("the full frame rate of a window without the focus", () => {
 		answers();
 		studioServer.settings = mkdtempSync(join(folder, "settings-"));
 		const choose = (account, settings) => writeFileSync(join(studioServer.settings, `${account}.json`), JSON.stringify(settings));
+		await run('await tart.playtest({ action: "start" })');
 		choose(1, { "mcp-server": { enabled: false } });
 		choose(2, {});
 		assert.match(await run(PROFILE), /server is off\. .*Enable Studio as MCP server/);
 		assert.deepEqual(asked(), []);
 		choose(2, { "mcp-server": { enabled: true } });
-		assert.equal(await run(PROFILE), "1");
+		assert.match(await run(PROFILE), /until this playtest ends/);
 		assert.ok(asked().length > 0);
 	});
 });
